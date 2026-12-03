@@ -86,7 +86,7 @@
 - [x] Run the focused view-model tests and confirm they fail for the expected reason.
 - [x] Implement the library layout, game detail panel, loading/empty/error states, authentication challenge UI, and progress state in Rust components.
 - [x] Connect the primary actions to the command bridge and refresh library data when an operation completes.
-- [ ] Run the complete Rust test suite. Focused GUI tests pass locally; the full local run exhausted the ephemeral disk while linking existing test binaries, so CI must validate the full suite.
+- [x] Run the complete Rust test suite. The GitHub Actions matrix passed on Windows, Linux and macOS.
 
 ### Task 4: Package and verify the Windows GUI
 
@@ -104,7 +104,7 @@
 - [x] Add release staging that places the GUI binary, CLI sibling, GPL and MIT license notices, and start instructions in the Windows archive.
 - [x] Add package-path and GUI process startup checks to the Windows CI and release jobs.
 - [x] Update README with the Windows download and WebView2 requirement.
-- [ ] Validate workflow YAML, asset paths, version metadata, and the Linux build/test suite.
+- [x] Validate workflow YAML, asset paths, version metadata, and the Linux build/test suite.
 
 ### Task 5: Publish and verify the Windows pre-release
 
@@ -117,7 +117,7 @@
 - Consumes: green CI and Windows artifacts from Task 4.
 - Produces: a public GitHub pre-release containing a validated Windows GUI archive.
 
-- [ ] Set the first GUI distribution version to a semver prerelease and confirm the release workflow accepts its tag.
+- [x] Set the first GUI distribution version to `0.6.0-alpha.1`; the release workflow's crate/tag check accepts `v0.6.0-alpha.1`.
 - [ ] Push the feature branch and wait for Windows build and smoke-check completion.
 - [ ] Publish the prerelease using the matching tag, then verify the Windows archive asset is publicly downloadable.
 - [ ] Start the packaged GUI on the Windows runner and verify its startup check, theme assets, and bundled CLI resolution.
