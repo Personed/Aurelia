@@ -16,17 +16,20 @@ function inspectLogin() {
         evidence.libraryImports = imports.map((rule) => [rule.href, rule.styleSheet?.cssRules.length || 0]);
         const shell = document.querySelector(".aurelia-auth-shell");
         const content = shell?.querySelector(".auth-content");
+        const card = shell?.querySelector(".auth-card")?.getBoundingClientRect();
         const button = shell?.querySelector(".auth-primary:not([disabled])");
         evidence.background = shell && getComputedStyle(shell).backgroundColor;
         evidence.palette = getComputedStyle(document.documentElement).getPropertyValue("--st-background").trim();
         evidence.layout = content && getComputedStyle(content).display;
+        evidence.loginFits = Boolean(card && card.left >= 0 && card.right <= innerWidth
+            && shell.scrollWidth <= shell.clientWidth);
         const rect = button?.getBoundingClientRect();
         evidence.signInVisible = Boolean(rect && rect.width > 0 && rect.height > 0
             && rect.bottom <= innerHeight && getComputedStyle(button).visibility === "visible");
         evidence.passed = evidence.loadedSheets.every(Boolean)
             && imports.length > 0 && evidence.libraryImports.every(([, rules]) => rules > 0)
             && evidence.background === "rgb(10, 10, 10)" && evidence.palette === "10, 10, 10"
-            && evidence.layout === "grid" && evidence.signInVisible;
+            && evidence.layout === "grid" && evidence.signInVisible && evidence.loginFits;
     } catch (error) {
         evidence.error = error.message;
     }

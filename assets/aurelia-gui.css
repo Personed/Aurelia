@@ -791,6 +791,7 @@ body,
 }
 
 .auth-card {
+    box-sizing: border-box;
     width: 100%;
     padding: 30px;
     border: 1px solid rgba(255, 255, 255, .1);
