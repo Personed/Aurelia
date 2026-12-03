@@ -145,6 +145,7 @@ impl LaunchPipeline {
 
             let start_time = std::time::Instant::now();
             let res = stage.execute(ctx).await;
+            ctx.sync_runner_verification();
             let duration = start_time.elapsed().as_millis();
             stage_durations.insert(stage_name.clone(), duration);
 

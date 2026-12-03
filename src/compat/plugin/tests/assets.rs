@@ -8,6 +8,7 @@ fn assets(names: &[&str]) -> Vec<GhAsset> {
             name: name.to_string(),
             browser_download_url: format!("http://x/{name}"),
             size: 1,
+            digest: None,
         })
         .collect()
 }

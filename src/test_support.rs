@@ -53,6 +53,11 @@ pub(crate) fn write_libraryfolders(root: &Path, libs: &[&Path]) {
         body.push_str(&format!(
             "\t\"{i}\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n",
             lib.display()
+                .to_string()
+                .replace('\\', "\\\\")
+                .replace('"', "\\\"")
+                .replace('\t', "\\t")
+                .replace('\n', "\\n")
         ));
     }
     body.push_str("}\n");

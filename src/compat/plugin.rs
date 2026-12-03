@@ -39,6 +39,9 @@ struct PluginRelease {
     tag: String,
     url: String,
     ext: String,
+    digest: Option<String>,
+    checksum_url: Option<String>,
+    asset_name: String,
 }
 
 /// The plugin's extraction directory.
@@ -136,11 +139,16 @@ async fn latest_release(spec: &PluginSpec) -> Result<PluginRelease> {
             spec.display, release.tag_name
         )
     })?;
+    let checksum_url = crate::compat::proton::checksum_asset(&release.assets, asset)
+        .map(|a| a.browser_download_url.clone());
 
     Ok(PluginRelease {
         tag: release.tag_name.clone(),
         url: asset.browser_download_url.clone(),
         ext: ext.to_string(),
+        digest: asset.digest.clone(),
+        checksum_url,
+        asset_name: asset.name.clone(),
     })
 }
 
@@ -175,9 +183,16 @@ pub(crate) async fn install_payload(
         .with_context(|| format!("failed creating {}", base.display()))?;
 
     let tmp = base.join(format!(".download{}", release.ext));
-    crate::compat::proton::download_to(&release.url, &tmp, on_progress)
-        .await
-        .with_context(|| format!("failed downloading {}", spec.display))?;
+    crate::compat::proton::download_to(
+        &release.url,
+        &tmp,
+        release.digest.as_deref(),
+        release.checksum_url.as_deref(),
+        &release.asset_name,
+        on_progress,
+    )
+    .await
+    .with_context(|| format!("failed downloading {}", spec.display))?;
 
     let result = crate::compat::proton::extract_tarball(&tmp, &release.ext, &base)
         .with_context(|| format!("failed extracting {}", spec.display));

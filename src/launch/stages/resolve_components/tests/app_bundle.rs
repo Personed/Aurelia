@@ -42,7 +42,7 @@ fn mac_launch(install: &Path, executable: &str) -> LaunchContext {
         target_architecture: Default::default(),
         dll_resolutions: Vec::new(),
         game_fixups: Default::default(),
-        verification_ptr: std::ptr::null_mut(),
+        verification: std::sync::Arc::default(),
     }
 }
 

@@ -208,8 +208,23 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
+    use std::os::windows::io::AsRawHandle;
     use tokio::net::windows::named_pipe::{
         ClientOptions, NamedPipeClient, NamedPipeServer, ServerOptions,
+    };
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, LocalFree};
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+        SDDL_REVISION_1,
+    };
+    use windows_sys::Win32::Security::{
+        GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
+    };
+    use windows_sys::Win32::System::Pipes::{
+        GetNamedPipeClientProcessId, GetNamedPipeServerProcessId,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
     const ERROR_PIPE_BUSY: i32 = 231;
@@ -218,7 +233,17 @@ mod imp {
         if let Ok(p) = std::env::var("AURELIA_DAEMON_SOCKET") {
             return p;
         }
-        let user = std::env::var("USERNAME").unwrap_or_else(|_| "default".to_string());
+        let user: String = std::env::var("USERNAME")
+            .unwrap_or_else(|_| "default".to_string())
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
         match super::config_dir_tag() {
             Some(tag) => format!(r"\\.\pipe\aurelia-{user}-{tag}"),
             None => format!(r"\\.\pipe\aurelia-{user}"),
@@ -226,7 +251,7 @@ mod imp {
     }
 
     pub fn location_trusted() -> bool {
-        true
+        is_local_pipe_name(&endpoint())
     }
 
     pub fn remove_endpoint() {}
@@ -257,32 +282,233 @@ mod imp {
     impl Listener {
         pub async fn bind() -> std::io::Result<Self> {
             let name = endpoint();
-            let server = ServerOptions::new()
-                .first_pipe_instance(true)
-                .create(&name)?;
+            if !is_local_pipe_name(&name) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "daemon named pipe must be in the local \\\\.\\pipe namespace",
+                ));
+            }
+            let server = create_server(&name, true)?;
             Ok(Self { name, server })
         }
 
         pub async fn next(&mut self) -> std::io::Result<NamedPipeServer> {
-            // Wait for a client, then swap in a fresh instance for the next one and
-            // hand the connected instance to the caller.
-            self.server.connect().await?;
-            let next = ServerOptions::new().create(&self.name)?;
-            Ok(std::mem::replace(&mut self.server, next))
+            loop {
+                self.server.connect().await?;
+                let next = create_server(&self.name, false)?;
+                let connected = std::mem::replace(&mut self.server, next);
+                match pipe_peer_is_same_user(connected.as_raw_handle() as HANDLE, true) {
+                    Ok(true) => return Ok(connected),
+                    Ok(false) => tracing::warn!(
+                        "daemon: rejected named-pipe client with a different user SID"
+                    ),
+                    Err(e) => tracing::warn!("daemon: could not validate named-pipe client: {e}"),
+                }
+            }
         }
     }
 
     pub async fn connect() -> std::io::Result<NamedPipeClient> {
         let name = endpoint();
+        if !location_trusted() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!("untrusted daemon endpoint {name}"),
+            ));
+        }
         loop {
             match ClientOptions::new().open(&name) {
-                Ok(client) => return Ok(client),
+                Ok(client) => match pipe_peer_is_same_user(client.as_raw_handle() as HANDLE, false)
+                {
+                    Ok(true) => return Ok(client),
+                    Ok(false) => {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::PermissionDenied,
+                            "daemon named-pipe server belongs to a different user",
+                        ));
+                    }
+                    Err(e) => {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::PermissionDenied,
+                            format!("could not validate daemon named-pipe server: {e}"),
+                        ));
+                    }
+                },
                 // The pipe exists but every instance is momentarily busy; retry.
                 Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) => {
                     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
                 }
                 Err(e) => return Err(e),
             }
+        }
+    }
+
+    fn is_local_pipe_name(name: &str) -> bool {
+        const PREFIX: &str = "\\\\.\\pipe\\";
+        let Some(rest) = name
+            .get(..PREFIX.len())
+            .filter(|prefix| prefix.eq_ignore_ascii_case(PREFIX))
+            .map(|_| &name[PREFIX.len()..])
+        else {
+            return false;
+        };
+        !rest.is_empty() && !rest.contains('\\') && !rest.contains('/')
+    }
+
+    /// Create a local-only pipe with a protected DACL granting access only to its
+    /// owner (the current user's SID). The descriptor is copied by CreateNamedPipeW
+    /// before this function frees it.
+    fn create_server(name: &str, first_instance: bool) -> std::io::Result<NamedPipeServer> {
+        let sddl: Vec<u16> = "D:P(A;;GA;;;OW)\0".encode_utf16().collect();
+        let mut descriptor = std::ptr::null_mut();
+        let converted = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl.as_ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                std::ptr::null_mut(),
+            )
+        };
+        if converted == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+
+        let mut attributes = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor,
+            bInheritHandle: 0,
+        };
+        let mut options = ServerOptions::new();
+        options
+            .first_pipe_instance(first_instance)
+            .reject_remote_clients(true);
+        // SAFETY: `attributes` and its descriptor remain valid for the synchronous
+        // CreateNamedPipeW call made by Tokio; the descriptor is freed afterwards.
+        let result = unsafe {
+            options.create_with_security_attributes_raw(
+                name,
+                (&mut attributes as *mut SECURITY_ATTRIBUTES).cast(),
+            )
+        };
+        unsafe {
+            LocalFree(descriptor);
+        }
+        result
+    }
+
+    struct OwnedHandle(HANDLE);
+
+    impl Drop for OwnedHandle {
+        fn drop(&mut self) {
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+
+    fn process_user_sid(pid: Option<u32>) -> std::io::Result<String> {
+        let process = if let Some(pid) = pid {
+            let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+            if handle.is_null() {
+                return Err(std::io::Error::last_os_error());
+            }
+            Some(OwnedHandle(handle))
+        } else {
+            None
+        };
+        let process_handle = process
+            .as_ref()
+            .map_or_else(|| unsafe { GetCurrentProcess() }, |handle| handle.0);
+        let mut token = std::ptr::null_mut();
+        if unsafe { OpenProcessToken(process_handle, TOKEN_QUERY, &mut token) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let _token = OwnedHandle(token);
+
+        // TOKEN_USER contains a SID and fits comfortably in this aligned buffer.
+        let mut storage = vec![0usize; 128];
+        let mut returned = 0;
+        if unsafe {
+            GetTokenInformation(
+                token,
+                TokenUser,
+                storage.as_mut_ptr().cast(),
+                std::mem::size_of_val(storage.as_slice()) as u32,
+                &mut returned,
+            )
+        } == 0
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+        let user = unsafe { &*storage.as_ptr().cast::<TOKEN_USER>() };
+        let mut sid_string = std::ptr::null_mut();
+        if unsafe { ConvertSidToStringSidW(user.User.Sid, &mut sid_string) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let mut length = 0;
+        unsafe {
+            while length < 256 && *sid_string.add(length) != 0 {
+                length += 1;
+            }
+        }
+        let result = if length == 256 {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Windows returned an invalid SID string",
+            ))
+        } else {
+            let units = unsafe { std::slice::from_raw_parts(sid_string, length) };
+            String::from_utf16(units)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+        };
+        unsafe {
+            LocalFree(sid_string.cast());
+        }
+        result
+    }
+
+    /// Check that the process on the other end of this pipe has the same user SID.
+    fn pipe_peer_is_same_user(pipe: HANDLE, peer_is_client: bool) -> std::io::Result<bool> {
+        let mut pid = 0;
+        let found = unsafe {
+            if peer_is_client {
+                GetNamedPipeClientProcessId(pipe, &mut pid)
+            } else {
+                GetNamedPipeServerProcessId(pipe, &mut pid)
+            }
+        };
+        if found == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(process_user_sid(None)? == process_user_sid(Some(pid))?)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::is_local_pipe_name;
+
+        #[test]
+        fn accepts_only_local_named_pipe_endpoints() {
+            assert!(is_local_pipe_name(r"\\.\pipe\aurelia-user"));
+            assert!(is_local_pipe_name(r"\\.\pipe\aurelia-user..test"));
+            assert!(!is_local_pipe_name(r"\\server\pipe\aurelia-user"));
+            assert!(!is_local_pipe_name(r"C:\\pipe\aurelia-user"));
+            assert!(!is_local_pipe_name(r"\\.\pipe\aurelia\other"));
+        }
+
+        #[tokio::test]
+        async fn secure_pipe_creation_and_same_user_validation_work() {
+            use super::{ClientOptions, HANDLE, create_server, pipe_peer_is_same_user};
+            use std::os::windows::io::AsRawHandle;
+
+            let name = format!(r"\\.\pipe\aurelia-test-{}", std::process::id());
+            let server = create_server(&name, true).expect("create owner-only pipe");
+            let client = ClientOptions::new()
+                .open(&name)
+                .expect("connect as current user");
+            server.connect().await.expect("accept test client");
+            assert!(pipe_peer_is_same_user(server.as_raw_handle() as HANDLE, true).unwrap());
+            assert!(pipe_peer_is_same_user(client.as_raw_handle() as HANDLE, false).unwrap());
         }
     }
 }

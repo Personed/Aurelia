@@ -16,6 +16,9 @@
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static DOWNLOAD_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Where an installable package comes from.
 #[derive(Debug, Clone)]
@@ -23,7 +26,13 @@ pub enum ProtonSource {
     /// Official Valve Proton: a free Steam app installed via the content pipeline.
     Valve { app_id: u32 },
     /// A GitHub release asset (GE builds), downloaded + extracted directly.
-    Github { url: String, ext: String },
+    Github {
+        url: String,
+        ext: String,
+        digest: Option<String>,
+        checksum_url: Option<String>,
+        asset_name: String,
+    },
 }
 
 /// A runtime that can be installed.
@@ -337,12 +346,15 @@ pub(crate) struct GhRelease {
     pub(crate) assets: Vec<GhAsset>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub(crate) struct GhAsset {
     pub(crate) name: String,
     pub(crate) browser_download_url: String,
     #[serde(default)]
     pub(crate) size: u64,
+    /// GitHub's immutable asset digest (for example `sha256:<hex>`).
+    #[serde(default)]
+    pub(crate) digest: Option<String>,
 }
 
 /// Build a reqwest client with the headers GitHub requires (a User-Agent) and an
@@ -423,7 +435,8 @@ fn choose_asset_for_host(
 /// host CPU, for microarch sources). Returns `None` if no asset matches.
 fn release_to_package(src: &GithubSource, rel: GhRelease) -> Option<ProtonPackage> {
     let microarch = src.microarch.then(host_cachyos_microarch);
-    let asset = choose_asset(rel.assets, src.ext, microarch)?;
+    let asset = choose_asset(rel.assets.clone(), src.ext, microarch)?;
+    let checksum_url = checksum_asset(&rel.assets, &asset).map(|a| a.browser_download_url.clone());
     // For microarch sources, surface the selected build in the label so `proton list`
     // shows whether the AVX2-optimized asset was chosen.
     let label = if src.microarch && asset.name.contains("x86_64_v3") {
@@ -438,6 +451,9 @@ fn release_to_package(src: &GithubSource, rel: GhRelease) -> Option<ProtonPackag
         source: ProtonSource::Github {
             url: asset.browser_download_url,
             ext: src.ext.to_string(),
+            digest: asset.digest,
+            checksum_url,
+            asset_name: asset.name,
         },
     })
 }
@@ -501,8 +517,14 @@ pub async fn install_github_package(
     pkg: &ProtonPackage,
     on_progress: &mut (dyn FnMut(u64, u64) + Send),
 ) -> Result<PathBuf> {
-    let (url, ext) = match &pkg.source {
-        ProtonSource::Github { url, ext } => (url, ext),
+    let (url, ext, digest, checksum_url, asset_name) = match &pkg.source {
+        ProtonSource::Github {
+            url,
+            ext,
+            digest,
+            checksum_url,
+            asset_name,
+        } => (url, ext, digest, checksum_url, asset_name),
         ProtonSource::Valve { .. } => {
             bail!(
                 "'{}' is an official Valve Proton — install it via Steam, not the GE downloader",
@@ -517,9 +539,16 @@ pub async fn install_github_package(
 
     // Download to a temp file alongside the destination so extraction is a local move.
     let tmp = dest_dir.join(format!(".{}.download{}", pkg.name, ext));
-    download_to(url, &tmp, on_progress)
-        .await
-        .with_context(|| format!("failed downloading {}", pkg.name))?;
+    download_to(
+        url,
+        &tmp,
+        digest.as_deref(),
+        checksum_url.as_deref(),
+        asset_name,
+        on_progress,
+    )
+    .await
+    .with_context(|| format!("failed downloading {}", pkg.name))?;
 
     if !crate::core::paths::is_safe_dir_name(&pkg.name) {
         bail!("invalid runtime name {:?}", pkg.name);
@@ -562,43 +591,291 @@ pub(crate) fn place_extracted(staging: &Path, target: &Path) -> Result<()> {
         .with_context(|| format!("failed moving runtime into {}", target.display()))
 }
 
-/// Stream `url` to `dest`, reporting progress as bytes arrive.
+/// Stream `url` to `dest`, verifying its release digest before publishing the file.
 pub(crate) async fn download_to(
     url: &str,
     dest: &Path,
+    digest: Option<&str>,
+    checksum_url: Option<&str>,
+    asset_name: &str,
     on_progress: &mut (dyn FnMut(u64, u64) + Send),
 ) -> Result<()> {
     use tokio::io::AsyncWriteExt;
 
-    let client = github_client()?;
-    let mut resp = client
+    let expected = expected_digest(digest, checksum_url, asset_name).await?;
+    let url = require_https_url(url)?;
+    let partial = dest.with_file_name(format!(
+        ".{}.{}.{}.part",
+        dest.file_name().unwrap_or_default().to_string_lossy(),
+        std::process::id(),
+        DOWNLOAD_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let result = async {
+        let client = release_download_client(&url)?;
+        let mut resp = client
+            .get(url.clone())
+            .send()
+            .await
+            .with_context(|| format!("failed requesting {url}"))?
+            .error_for_status()
+            .context("download request failed")?;
+        if resp.url().scheme() != "https" {
+            bail!("release download redirected away from HTTPS: {url}");
+        }
+
+        let total = resp.content_length().unwrap_or(0);
+        let mut file = tokio::fs::File::create(&partial)
+            .await
+            .with_context(|| format!("failed creating {}", partial.display()))?;
+
+        let mut downloaded = 0u64;
+        let mut hasher = expected.hasher();
+        on_progress(0, total);
+        while let Some(chunk) = resp
+            .chunk()
+            .await
+            .context("failed reading download stream")?
+        {
+            file.write_all(&chunk)
+                .await
+                .with_context(|| format!("failed writing {}", partial.display()))?;
+            hasher.update(&chunk);
+            downloaded += chunk.len() as u64;
+            on_progress(downloaded, total);
+        }
+        file.flush()
+            .await
+            .with_context(|| format!("failed flushing {}", partial.display()))?;
+        drop(file);
+
+        let actual = hasher.finish();
+        expected.verify(&actual, asset_name)?;
+        Ok(())
+    }
+    .await;
+
+    if let Err(err) = result {
+        let _ = tokio::fs::remove_file(&partial).await;
+        return Err(err);
+    }
+    if dest.exists() {
+        std::fs::remove_file(dest)
+            .with_context(|| format!("failed replacing temporary download {}", dest.display()))?;
+    }
+    std::fs::rename(&partial, dest)
+        .with_context(|| format!("failed publishing verified download {}", dest.display()))?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy)]
+enum DigestAlgorithm {
+    Sha256,
+    Sha512,
+}
+
+impl DigestAlgorithm {
+    fn from_name(name: &str) -> Option<Self> {
+        match name.to_ascii_lowercase().as_str() {
+            "sha256" | "sha-256" => Some(Self::Sha256),
+            "sha512" | "sha-512" => Some(Self::Sha512),
+            _ => None,
+        }
+    }
+
+    fn from_hex(hex: &str) -> Option<Self> {
+        match hex.len() {
+            64 => Some(Self::Sha256),
+            128 => Some(Self::Sha512),
+            _ => None,
+        }
+    }
+
+    fn bits(self) -> u16 {
+        match self {
+            Self::Sha256 => 256,
+            Self::Sha512 => 512,
+        }
+    }
+}
+
+struct ExpectedDigest {
+    algorithm: DigestAlgorithm,
+    hex: String,
+}
+
+impl ExpectedDigest {
+    fn parse(algorithm: DigestAlgorithm, value: &str) -> Result<Self> {
+        let value = value.trim();
+        let expected_len = match algorithm {
+            DigestAlgorithm::Sha256 => 64,
+            DigestAlgorithm::Sha512 => 128,
+        };
+        if value.len() != expected_len || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
+            bail!("invalid SHA-{} digest", algorithm.bits());
+        }
+        Ok(Self {
+            algorithm,
+            hex: value.to_ascii_lowercase(),
+        })
+    }
+
+    fn hasher(&self) -> DownloadHasher {
+        use sha2::Digest;
+        match self.algorithm {
+            DigestAlgorithm::Sha256 => DownloadHasher::Sha256(sha2::Sha256::new()),
+            DigestAlgorithm::Sha512 => DownloadHasher::Sha512(sha2::Sha512::new()),
+        }
+    }
+
+    fn verify(&self, actual: &str, asset_name: &str) -> Result<()> {
+        if !actual.eq_ignore_ascii_case(&self.hex) {
+            bail!(
+                "SHA-{} mismatch for {} (expected {}, got {})",
+                self.algorithm.bits(),
+                asset_name,
+                self.hex,
+                actual
+            );
+        }
+        Ok(())
+    }
+}
+
+enum DownloadHasher {
+    Sha256(sha2::Sha256),
+    Sha512(sha2::Sha512),
+}
+
+impl DownloadHasher {
+    fn update(&mut self, bytes: &[u8]) {
+        use sha2::Digest;
+        match self {
+            Self::Sha256(h) => h.update(bytes),
+            Self::Sha512(h) => h.update(bytes),
+        }
+    }
+
+    fn finish(self) -> String {
+        use sha2::Digest;
+        match self {
+            Self::Sha256(h) => hex::encode(h.finalize()),
+            Self::Sha512(h) => hex::encode(h.finalize()),
+        }
+    }
+}
+
+async fn expected_digest(
+    digest: Option<&str>,
+    checksum_url: Option<&str>,
+    asset_name: &str,
+) -> Result<ExpectedDigest> {
+    if let Some(digest) = digest {
+        return parse_digest_field(digest).context("invalid release asset digest");
+    }
+    let checksum_url =
+        checksum_url.context("release asset has no published SHA-256/SHA-512 digest")?;
+    let url = require_https_url(checksum_url)?;
+    let response = release_download_client(&url)?
         .get(url)
         .send()
         .await
-        .with_context(|| format!("failed requesting {url}"))?
+        .with_context(|| format!("failed requesting checksum for {asset_name}"))?
         .error_for_status()
-        .context("download request failed")?;
-
-    let total = resp.content_length().unwrap_or(0);
-    let mut file = tokio::fs::File::create(dest)
-        .await
-        .with_context(|| format!("failed creating {}", dest.display()))?;
-
-    let mut downloaded = 0u64;
-    on_progress(0, total);
-    while let Some(chunk) = resp
-        .chunk()
-        .await
-        .context("failed reading download stream")?
-    {
-        file.write_all(&chunk)
-            .await
-            .with_context(|| format!("failed writing {}", dest.display()))?;
-        downloaded += chunk.len() as u64;
-        on_progress(downloaded, total);
+        .with_context(|| format!("checksum server returned an error for {asset_name}"))?;
+    if response.url().scheme() != "https" {
+        bail!("checksum download redirected away from HTTPS for {asset_name}");
     }
-    file.flush().await.ok();
-    Ok(())
+    let body = response
+        .text()
+        .await
+        .context("failed reading checksum response")?;
+    parse_checksum_file(&body, asset_name)
+}
+
+fn require_https_url(raw: &str) -> Result<reqwest::Url> {
+    let url = reqwest::Url::parse(raw).context("invalid release asset URL")?;
+    if url.scheme() != "https" {
+        bail!("refusing release asset URL that is not HTTPS: {raw}");
+    }
+    Ok(url)
+}
+
+/// Attach a GitHub token only to GitHub-hosted release assets. Plugin metadata from
+/// Codeberg must never receive the user's `GITHUB_TOKEN` in a request header.
+fn release_download_client(url: &reqwest::Url) -> Result<reqwest::Client> {
+    let host = url.host_str().unwrap_or_default();
+    if host.eq_ignore_ascii_case("github.com") || host.eq_ignore_ascii_case("api.github.com") {
+        github_client()
+    } else {
+        reqwest::Client::builder()
+            .user_agent("aurelia-runtime-downloader")
+            .build()
+            .context("failed to build the runtime download client")
+    }
+}
+
+fn parse_digest_field(digest: &str) -> Result<ExpectedDigest> {
+    let (algorithm, value) = digest
+        .split_once(':')
+        .context("digest must be formatted as algorithm:hex")?;
+    let algorithm = DigestAlgorithm::from_name(algorithm)
+        .context("only SHA-256 and SHA-512 asset digests are accepted")?;
+    ExpectedDigest::parse(algorithm, value)
+}
+
+fn parse_checksum_file(body: &str, asset_name: &str) -> Result<ExpectedDigest> {
+    let mut entries = Vec::new();
+    for line in body
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+    {
+        let mut parts = line.split_whitespace();
+        let Some(value) = parts.next() else { continue };
+        let filename = parts.collect::<Vec<_>>().join(" ");
+        let filename = filename.trim_start_matches('*');
+        let algorithm = DigestAlgorithm::from_hex(value).context("unsupported checksum format")?;
+        entries.push((
+            ExpectedDigest::parse(algorithm, value)?,
+            filename.to_string(),
+        ));
+    }
+    if entries.len() == 1 && entries[0].1.is_empty() {
+        return Ok(entries.remove(0).0);
+    }
+    entries
+        .into_iter()
+        .find(|(_, filename)| {
+            let filename = filename.rsplit(['/', '\\']).next().unwrap_or(filename);
+            filename.eq_ignore_ascii_case(asset_name)
+        })
+        .map(|(digest, _)| digest)
+        .context("checksum file has no entry matching the downloaded archive")
+}
+
+pub(crate) fn checksum_asset<'a>(assets: &'a [GhAsset], archive: &GhAsset) -> Option<&'a GhAsset> {
+    let full = &archive.name;
+    let stem = archive
+        .name
+        .strip_suffix(".tar.gz")
+        .or_else(|| archive.name.strip_suffix(".tar.xz"))
+        .or_else(|| archive.name.strip_suffix(".tar"))
+        .unwrap_or(&archive.name);
+    let candidates = [
+        format!("{full}.sha512"),
+        format!("{full}.sha512sum"),
+        format!("{full}.sha256"),
+        format!("{full}.sha256sum"),
+        format!("{stem}.sha512sum"),
+        format!("{stem}.sha512"),
+        format!("{stem}.sha256sum"),
+        format!("{stem}.sha256"),
+    ];
+    candidates.iter().find_map(|candidate| {
+        assets
+            .iter()
+            .find(|asset| asset.name.eq_ignore_ascii_case(candidate))
+    })
 }
 
 /// Extract a `.tar.gz`, `.tar.xz` or uncompressed `.tar` into `dest_parent` (the

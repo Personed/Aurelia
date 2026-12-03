@@ -17,11 +17,13 @@ fn release_picks_matching_asset() {
                 name: "GE-Proton9-20.sha512sum".to_string(),
                 browser_download_url: "http://x/sum".to_string(),
                 size: 10,
+                digest: None,
             },
             GhAsset {
                 name: "GE-Proton9-20.tar.gz".to_string(),
                 browser_download_url: "http://x/tar".to_string(),
                 size: 12345,
+                digest: Some(format!("sha256:{}", "cd".repeat(32))),
             },
         ],
     };
@@ -30,9 +32,18 @@ fn release_picks_matching_asset() {
     assert_eq!(pkg.label, "Proton-GE");
     assert_eq!(pkg.size, 12345);
     match pkg.source {
-        ProtonSource::Github { url, ext } => {
+        ProtonSource::Github {
+            url,
+            ext,
+            digest,
+            checksum_url,
+            asset_name,
+        } => {
             assert_eq!(url, "http://x/tar");
             assert_eq!(ext, ".tar.gz");
+            assert_eq!(digest, Some(format!("sha256:{}", "cd".repeat(32))));
+            assert_eq!(checksum_url.as_deref(), Some("http://x/sum"));
+            assert_eq!(asset_name, "GE-Proton9-20.tar.gz");
         }
         _ => panic!("expected Github source"),
     }
@@ -47,6 +58,7 @@ fn release_without_matching_asset_is_skipped() {
             name: "notes.txt".to_string(),
             browser_download_url: "http://x/notes".to_string(),
             size: 1,
+            digest: None,
         }],
     };
     assert!(release_to_package(src, rel).is_none());
@@ -58,16 +70,19 @@ fn cachyos_assets() -> Vec<GhAsset> {
             name: "proton-cachyos-10.0-20250101-slr-x86_64.tar.xz".to_string(),
             browser_download_url: "http://x/base".to_string(),
             size: 100,
+            digest: None,
         },
         GhAsset {
             name: "proton-cachyos-10.0-20250101-slr-x86_64_v3.tar.xz".to_string(),
             browser_download_url: "http://x/v3".to_string(),
             size: 200,
+            digest: None,
         },
         GhAsset {
             name: "proton-cachyos-10.0-20250101-slr.sha512sum".to_string(),
             browser_download_url: "http://x/sum".to_string(),
             size: 1,
+            digest: None,
         },
     ]
 }
@@ -101,6 +116,7 @@ fn cachyos_v3_falls_back_to_generic_when_no_v3_asset() {
         name: "proton-cachyos-10.0-x86_64.tar.xz".to_string(),
         browser_download_url: "http://x/base".to_string(),
         size: 100,
+        digest: None,
     }];
     let a = choose_asset(only_base, ".tar.xz", Some("x86_64_v3")).unwrap();
     assert_eq!(a.browser_download_url, "http://x/base");
@@ -119,6 +135,7 @@ fn cachyos_release_labels_v3_selection() {
             name: "proton-cachyos-10.0-x86_64_v3.tar.xz".to_string(),
             browser_download_url: "http://x/v3".to_string(),
             size: 200,
+            digest: None,
         }],
     };
     // Only meaningful on an AVX2 host; otherwise choose_asset would skip the v3
@@ -139,6 +156,7 @@ fn non_microarch_source_keeps_plain_label() {
             name: "GE-Proton9-20.tar.gz".to_string(),
             browser_download_url: "http://x/tar".to_string(),
             size: 5,
+            digest: None,
         }],
     };
     assert_eq!(release_to_package(src, rel).unwrap().label, "Proton-GE");
@@ -156,6 +174,7 @@ fn ge_arm_and_x86_assets() -> Vec<GhAsset> {
         name: name.to_string(),
         browser_download_url: format!("http://x/{name}"),
         size: 1,
+        digest: None,
     })
     .collect()
 }
@@ -178,8 +197,105 @@ fn x86_64_host_with_only_arm64_build_gets_nothing() {
         name: "GE-Proton11-11-aarch64.tar.gz".to_string(),
         browser_download_url: "http://x/arm".to_string(),
         size: 1,
+        digest: None,
     }];
     assert!(choose_asset_for_host(only_arm, ".tar.gz", None, false).is_none());
+}
+
+#[test]
+fn parses_github_asset_digest() {
+    let expected = parse_digest_field(&format!("sha256:{}", "ab".repeat(32))).unwrap();
+    assert_eq!(expected.algorithm.bits(), 256);
+    assert_eq!(expected.hex, "ab".repeat(32));
+}
+
+#[test]
+fn parses_sha512_sidecar_for_the_matching_asset() {
+    let wanted = "a1".repeat(64);
+    let other = "b2".repeat(64);
+    let sums = format!("{other}  different.tar.xz\n{wanted} *runtime.tar.xz\n");
+    let expected = parse_checksum_file(&sums, "runtime.tar.xz").unwrap();
+    assert_eq!(expected.algorithm.bits(), 512);
+    assert_eq!(expected.hex, wanted);
+}
+
+#[test]
+fn rejects_missing_or_malformed_checksum_entries() {
+    assert!(parse_checksum_file("not a checksum", "runtime.tar.xz").is_err());
+    assert!(
+        parse_checksum_file(
+            &format!("{}  other.tar.xz", "ab".repeat(32)),
+            "runtime.tar.xz"
+        )
+        .is_err()
+    );
+    assert!(parse_digest_field("sha256:xyz").is_err());
+}
+
+#[test]
+fn streamed_digest_verification_accepts_only_matching_bytes() {
+    let expected = parse_digest_field(
+        "sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+    )
+    .unwrap();
+    let mut hasher = expected.hasher();
+    hasher.update(b"he");
+    hasher.update(b"llo");
+    expected.verify(&hasher.finish(), "runtime.tar.gz").unwrap();
+    assert!(expected.verify(&"00".repeat(32), "runtime.tar.gz").is_err());
+}
+
+#[test]
+fn release_urls_must_use_https() {
+    assert!(require_https_url("https://github.com/example/release.tar.gz").is_ok());
+    assert!(require_https_url("http://example.com/release.tar.gz").is_err());
+}
+
+#[tokio::test]
+async fn missing_digest_and_sidecar_fail_closed() {
+    let error = expected_digest(None, None, "runtime.tar.gz")
+        .await
+        .err()
+        .expect("unverified downloads must be refused");
+    assert!(
+        error
+            .to_string()
+            .contains("no published SHA-256/SHA-512 digest")
+    );
+}
+
+#[test]
+fn finds_checksum_sidecars_with_and_without_archive_extension() {
+    let archive = GhAsset {
+        name: "runtime.tar.xz".into(),
+        browser_download_url: "https://example.invalid/runtime.tar.xz".into(),
+        size: 1,
+        digest: None,
+    };
+    let sidecar = GhAsset {
+        name: "runtime.tar.xz.sha512".into(),
+        browser_download_url: "https://example.invalid/runtime.tar.xz.sha512".into(),
+        size: 1,
+        digest: None,
+    };
+    assert_eq!(
+        checksum_asset(std::slice::from_ref(&sidecar), &archive).map(|a| a.name.as_str()),
+        Some("runtime.tar.xz.sha512")
+    );
+
+    let cachyos_sidecar = GhAsset {
+        name: "runtime.sha512sum".into(),
+        browser_download_url: "https://example.invalid/runtime.sha512sum".into(),
+        size: 1,
+        digest: None,
+    };
+    let cachyos_archive = GhAsset {
+        name: "runtime.tar.xz".into(),
+        browser_download_url: "https://example.invalid/runtime.tar.xz".into(),
+        size: 1,
+        digest: None,
+    };
+    assert!(checksum_asset(&[cachyos_sidecar], &cachyos_archive).is_some());
 }
 
 #[test]

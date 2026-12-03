@@ -45,7 +45,7 @@ fn mock_context() -> LaunchContext {
         target_architecture: crate::core::models::ExecutableArchitecture::X86_64,
         dll_resolutions: Vec::new(),
         game_fixups: Default::default(),
-        verification_ptr: std::ptr::null_mut(),
+        verification: std::sync::Arc::default(),
     }
 }
 
@@ -136,7 +136,7 @@ async fn test_wine_tkg_runner_graphics_policy_autodetect() {
         target_architecture: crate::core::models::ExecutableArchitecture::X86_64,
         dll_resolutions: Vec::new(),
         game_fixups: Default::default(),
-        verification_ptr: std::ptr::null_mut(),
+        verification: std::sync::Arc::default(),
     };
 
     let runner = WineTkgRunner;

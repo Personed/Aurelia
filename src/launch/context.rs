@@ -7,6 +7,7 @@ use crate::launch::runners::{CommandSpec, Runner};
 use crate::logging::{EventLogger, LaunchSession};
 use crate::steam_client::LaunchInfo;
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CompatibilityWarning {
@@ -127,6 +128,7 @@ pub struct PipelineContext {
     /// launch environment by the runner. Empty when the game has no registry entry.
     pub game_fixups: crate::launch::fixups::GameFixups,
     pub verification: crate::logging::LaunchVerification,
+    runner_verification: Option<Arc<Mutex<crate::logging::LaunchVerification>>>,
 }
 
 impl PipelineContext {
@@ -184,6 +186,10 @@ impl PipelineContext {
     ) -> std::result::Result<crate::launch::runners::LaunchContext, LaunchError> {
         let missing =
             |field: &str| LaunchError::new(LaunchErrorKind::Validation, format!("{field} missing"));
+        let verification = self
+            .runner_verification
+            .get_or_insert_with(|| Arc::new(Mutex::new(self.verification.clone())))
+            .clone();
         Ok(crate::launch::runners::LaunchContext {
             app: self.app.as_ref().ok_or_else(|| missing("app"))?.clone(),
             launch_info: self
@@ -206,8 +212,18 @@ impl PipelineContext {
             target_architecture: self.target_architecture,
             dll_resolutions: self.dll_resolutions.clone(),
             game_fixups: self.game_fixups.clone(),
-            verification_ptr: &mut self.verification as *mut _,
+            verification,
         })
+    }
+
+    /// Copy runner diagnostics back into the pipeline-owned record after a stage.
+    pub(crate) fn sync_runner_verification(&mut self) {
+        if let Some(verification) = self.runner_verification.take() {
+            self.verification = verification
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+        }
     }
 
     pub fn new(app_id: u32) -> Self {
@@ -244,6 +260,7 @@ impl PipelineContext {
             dll_resolutions: Vec::new(),
             game_fixups: crate::launch::fixups::GameFixups::default(),
             verification: crate::logging::LaunchVerification::default(),
+            runner_verification: None,
         }
     }
 
@@ -266,5 +283,23 @@ impl PipelineContext {
         );
 
         self.warnings.push(warning);
+    }
+}
+
+#[cfg(test)]
+mod verification_sync_tests {
+    use super::*;
+
+    #[test]
+    fn runner_verification_is_safely_copied_back() {
+        let mut ctx = PipelineContext::new(123);
+        let shared = Arc::new(Mutex::new(crate::logging::LaunchVerification::default()));
+        ctx.runner_verification = Some(shared.clone());
+        shared.lock().unwrap().status = "verified-by-runner".to_string();
+
+        ctx.sync_runner_verification();
+
+        assert_eq!(ctx.verification.status, "verified-by-runner");
+        assert!(ctx.runner_verification.is_none());
     }
 }

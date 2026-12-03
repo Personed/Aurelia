@@ -29,19 +29,18 @@ pub struct LaunchContext {
     /// Auto-resolved per-game fixups (env + DLL overrides) merged into the launch
     /// environment. Explicit user/per-game settings win over these on conflict.
     pub game_fixups: crate::launch::fixups::GameFixups,
-    pub verification_ptr: *mut crate::logging::LaunchVerification, // HACK: for Runner to write diagnostics
+    /// Shared, synchronized launch-verification data written by runner helpers.
+    pub verification: std::sync::Arc<std::sync::Mutex<crate::logging::LaunchVerification>>,
 }
-
-unsafe impl Send for LaunchContext {}
-unsafe impl Sync for LaunchContext {}
 
 impl LaunchContext {
     /// Run `f` on the verification record.
     pub fn with_verification(&self, f: impl FnOnce(&mut crate::logging::LaunchVerification)) {
-        if self.verification_ptr.is_null() {
-            return;
-        }
-        unsafe { f(&mut *self.verification_ptr) }
+        let mut verification = self
+            .verification
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        f(&mut verification);
     }
 
     /// The install dir this launch's entry resolves under (`LaunchInfo::command`).

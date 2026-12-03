@@ -48,7 +48,7 @@ async fn native_runner_leaves_launch_options_to_their_stage() {
         target_architecture: Default::default(),
         dll_resolutions: Vec::new(),
         game_fixups: Default::default(),
-        verification_ptr: std::ptr::null_mut(),
+        verification: std::sync::Arc::default(),
     };
 
     let spec = NativeRunner.build_command(&ctx).await.unwrap();
@@ -119,7 +119,7 @@ fn umu_context(install: &Path, executable: &str) -> LaunchContext {
         target_architecture: Default::default(),
         dll_resolutions: Vec::new(),
         game_fixups: Default::default(),
-        verification_ptr: std::ptr::null_mut(),
+        verification: std::sync::Arc::default(),
     }
 }
 
