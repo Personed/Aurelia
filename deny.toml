@@ -19,7 +19,11 @@ allow = [
 ]
 confidence-threshold = 0.8
 # aws-lc-sys bundles OpenSSL-licensed code.
-exceptions = [{ allow = ["OpenSSL"], crate = "aws-lc-sys" }]
+exceptions = [
+    { allow = ["OpenSSL"], crate = "aws-lc-sys" },
+    # libfuzzer-sys is pulled into rav1e's development dependency graph by Dioxus' image stack.
+    { allow = ["NCSA"], crate = "libfuzzer-sys" },
+]
 
 [advisories]
 # Each ignore names why it can't be reached.
