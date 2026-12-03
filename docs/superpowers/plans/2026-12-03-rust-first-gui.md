@@ -135,4 +135,4 @@ The first public archive launched but the supplied screenshot showed unstyled br
 - [x] Add a dedicated Steam QR login screen and transition to the library after sign-in or when saved games are available.
 - [x] Query the existing session-health command before loading games, so a valid account with zero games lands in the empty library state.
 - [x] Set the native window title and initial/minimum size for the desktop UI.
-- [ ] Publish and download `v0.6.0-alpha.2`; verify its Windows assets, hashes, and startup checks before completing the goal.
+- [x] Publish and download `v0.6.0-alpha.2`; verify both Windows ZIPs, compare their SHA-256 digests with GitHub release metadata, and confirm the Windows startup checks.
