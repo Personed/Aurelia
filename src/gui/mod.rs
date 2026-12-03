@@ -1,5 +1,6 @@
 //! Desktop user interface and its Rust-side model.
 
+pub mod cli;
 mod model;
 
 pub use model::{GameAssets, GameSummary, cli_binary_for, filter_games};
@@ -32,7 +33,6 @@ pub fn smoke_test() -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(feature = "desktop-gui")]
 pub(crate) fn find_cli_binary(gui_executable: &std::path::Path) -> Option<std::path::PathBuf> {
     let sibling = cli_binary_for(gui_executable);
     if sibling.is_file() {
@@ -53,7 +53,6 @@ pub(crate) fn find_cli_binary(gui_executable: &std::path::Path) -> Option<std::p
     None
 }
 
-#[cfg(feature = "desktop-gui")]
 fn cli_binary_name() -> &'static str {
     if cfg!(windows) {
         "aurelia.exe"

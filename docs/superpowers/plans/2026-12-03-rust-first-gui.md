@@ -63,11 +63,11 @@
 - Consumes: CLI sibling path, `aurelia --json list`, and `aurelia --json login --qr`.
 - Produces: async functions that load games, start/cancel QR login, and return parsed progress/results to Dioxus signals.
 
-- [ ] Add failing parser tests for game arrays, progress events, login challenge events, errors, and malformed lines.
-- [ ] Run the focused parser tests and confirm their expected failures.
-- [ ] Implement the async process bridge with the executable beside the GUI and a development path fallback.
-- [ ] Stream JSON lines from stdout and stderr without storing secrets in argv.
-- [ ] Run the focused bridge/parser tests and `cargo test --bin aurelia-gui`.
+- [x] Add failing parser tests for game arrays, progress events, login challenge events, errors, and malformed lines.
+- [x] Run the focused parser tests and confirm their expected failures.
+- [x] Implement the async process bridge with the executable beside the GUI and a development path fallback.
+- [x] Stream JSON lines from stdout and stderr without storing secrets in argv.
+- [x] Run focused bridge/parser tests and validate the CLI binary build. `cargo test --bin aurelia-gui` remains for Windows CI because this local image lacks GTK/WebKit development libraries.
 
 ### Task 3: Implement the themed library and game actions
 
