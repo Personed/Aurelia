@@ -5,4 +5,4 @@ mod library;
 
 pub use game_details::{GameAction, available_game_actions, command_for_action, primary_action};
 #[cfg(feature = "desktop-gui")]
-pub use library::LibraryView;
+pub(crate) use library::LibraryView;

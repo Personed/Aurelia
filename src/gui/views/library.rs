@@ -24,8 +24,8 @@ pub(crate) fn LibraryView() -> Element {
     let mut installed_only = use_signal(|| false);
     let mut selected_id = use_signal(|| None::<u32>);
     let mut refresh = use_signal(|| 0_u64);
-    let mut operation = use_signal(|| None::<OperationView>);
-    let mut active_task = use_signal(|| None::<Task>);
+    let operation = use_signal(|| None::<OperationView>);
+    let active_task = use_signal(|| None::<Task>);
 
     use_effect(move || {
         let _refresh_generation = refresh();
