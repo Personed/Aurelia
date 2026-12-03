@@ -138,8 +138,10 @@ jobs:
         run: |
           $stage = "dist\aurelia-windows-gui"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          New-Item -ItemType Directory -Force -Path "$stage\assets" | Out-Null
           Copy-Item "target\release\aurelia.exe" "$stage\aurelia.exe"
           Copy-Item "target\release\aurelia-gui.exe" "$stage\aurelia-gui.exe"
+          Copy-Item "target\release\assets\*" "$stage\assets" -Recurse -Force
           Copy-Item "LICENSE" "$stage\LICENSE-Aurelia-GPL-3.0-or-later.txt"
           Copy-Item "assets\spacetheme\LICENSE" "$stage\LICENSE-SpaceTheme-MIT.txt"
           Copy-Item "assets\spacetheme\SOURCE.md" "$stage\SpaceTheme-SOURCE.md"
@@ -157,6 +159,10 @@ jobs:
           @(
             "aurelia.exe",
             "aurelia-gui.exe",
+            "assets\aurelia-gui.css",
+            "assets\spacetheme\css\root.css",
+            "assets\spacetheme\css\libraryroot.custom.css",
+            "assets\spacetheme\css\steam\titlebar.css",
             "LICENSE-Aurelia-GPL-3.0-or-later.txt",
             "LICENSE-SpaceTheme-MIT.txt",
             "SpaceTheme-SOURCE.md",

@@ -6,7 +6,7 @@ Entregar uma aplicação desktop gráfica para o Aurelia que permita entrar na c
 
 ## Critérios de conclusão
 
-A meta do Codex só poderá ser concluída quando uma release pública do Aurelia estiver disponível para Windows, incluir os executáveis GUI e CLI compatíveis, passar pelo build e smoke check Windows e iniciar a interface da biblioteca. A release inicial poderá ser identificada como pré-lançamento.
+A meta do Codex só poderá ser concluída quando uma nova release pública do Aurelia estiver disponível para Windows, incluir os executáveis GUI e CLI e toda a pasta de assets do tema, passar pelos smoke checks Windows de assets e inicialização, e abrir na tela de login com a biblioteca acessível após a autenticação. A release poderá ser identificada como pré-lançamento.
 
 ## Aproximações consideradas
 
@@ -16,17 +16,17 @@ A meta do Codex só poderá ser concluída quando uma release pública do Aureli
 
 ## Arquitetura escolhida
 
-Adicionar um segundo binário Rust chamado `aurelia-gui` ao pacote existente. O frontend usa Dioxus Desktop. Um pequeno adaptador Rust chama o executável `aurelia` que acompanha a GUI e lê seus resultados JSON/NDJSON. Isso permite reutilizar a sessão, o daemon, a autenticação e os fluxos já existentes do CLI.
+Adicionar um segundo binário Rust chamado `aurelia-gui` ao pacote existente. O frontend usa Dioxus Desktop. Um pequeno adaptador Rust chama o executável `aurelia` que acompanha a GUI e lê seus resultados JSON/NDJSON. Ele consulta `login --health` para escolher entre a tela de entrada e a biblioteca e reutiliza a sessão, o daemon, a autenticação e os fluxos já existentes do CLI.
 
 Empacotar em `assets/spacetheme/css/` os arquivos CSS do tema em uma revisão fixada, junto com a licença MIT e a atribuição de origem. Carregar os estilos originais na WebView e usar suas variáveis de tema no DOM da GUI. Como os seletores principais do tema apontam para elementos internos do Steam, acrescentar um CSS adaptador Aurelia que os associa aos componentes da interface. Não incorporar o JavaScript de personalização que depende dos detalhes internos do processo Steam.
 
 ## Escopo da primeira versão
 
-- Página de biblioteca com busca, estados de carregamento, erro e vazio.
-- Login por QR do Aurelia, com a URL de desafio apresentada pela CLI.
+- Tela inicial dedicada ao login QR Steam do Aurelia, com carregamento, QR, aprovação, cancelamento e recuperação de erros.
+- Página de biblioteca após a entrada, com busca, filtro de instalados, detalhes, estados de carregamento, erro e vazio.
 - Cartões de jogos com capa, estado de instalação, disponibilidade de atualização e seleção de jogo.
 - Ações para instalar, atualizar, executar e cancelar operações em andamento, com progresso JSON/NDJSON.
-- Pacote Windows que contém `aurelia-gui.exe`, `aurelia.exe` e licenças.
+- Pacote Windows que contém `aurelia-gui.exe`, `aurelia.exe`, a pasta `assets/` completa e licenças.
 
 ## Fora do escopo inicial
 

@@ -11,7 +11,14 @@ mod app;
 
 #[cfg(feature = "desktop-gui")]
 pub fn run() {
-    dioxus::launch(app::App);
+    let window = dioxus::desktop::WindowBuilder::new()
+        .with_title("Aurelia — Steam Library")
+        .with_inner_size(dioxus::desktop::LogicalSize::new(1280.0, 800.0))
+        .with_min_inner_size(dioxus::desktop::LogicalSize::new(960.0, 620.0));
+    let config = dioxus::desktop::Config::new().with_window(window);
+    dioxus::LaunchBuilder::desktop()
+        .with_cfg(config)
+        .launch(app::App);
 }
 
 #[cfg(feature = "desktop-gui")]
@@ -27,10 +34,81 @@ pub fn smoke_test() -> Result<(), String> {
         return Err(format!("the Aurelia CLI is missing at {}", cli.display()));
     }
 
-    if SPACE_THEME_ROOT.trim().is_empty() {
-        return Err("the SpaceTheme root stylesheet is empty".to_string());
+    let asset_root = executable
+        .parent()
+        .ok_or_else(|| "the GUI executable has no parent directory".to_string())?
+        .join("assets");
+    for required in [
+        "aurelia-gui.css",
+        "spacetheme/css/root.css",
+        "spacetheme/css/libraryroot.custom.css",
+        "spacetheme/css/steam/titlebar.css",
+        "spacetheme/css/plugins/hltb.css",
+    ] {
+        let path = asset_root.join(required);
+        let stylesheet = std::fs::read_to_string(&path)
+            .map_err(|error| format!("GUI asset {} is unavailable: {error}", path.display()))?;
+        if stylesheet.trim().is_empty() {
+            return Err(format!("GUI asset {} is empty", path.display()));
+        }
+        if required == "spacetheme/css/root.css" && !stylesheet.contains("--st-accent-1") {
+            return Err("the SpaceTheme root stylesheet is missing its accent variables".into());
+        }
+        if required == "aurelia-gui.css" && !stylesheet.contains(".aurelia-auth-shell") {
+            return Err("the Aurelia stylesheet is missing the Steam login screen styles".into());
+        }
     }
 
+    validate_css_imports(
+        &asset_root.join("spacetheme/css/libraryroot.custom.css"),
+        &mut std::collections::HashSet::new(),
+    )?;
+
+    Ok(())
+}
+
+#[cfg(feature = "desktop-gui")]
+fn validate_css_imports(
+    stylesheet_path: &std::path::Path,
+    visited: &mut std::collections::HashSet<std::path::PathBuf>,
+) -> Result<(), String> {
+    if !visited.insert(stylesheet_path.to_path_buf()) {
+        return Ok(());
+    }
+
+    let contents = std::fs::read_to_string(stylesheet_path).map_err(|error| {
+        format!(
+            "GUI stylesheet {} is unavailable: {error}",
+            stylesheet_path.display()
+        )
+    })?;
+    for line in contents.lines().filter(|line| line.contains("@import")) {
+        let Some(url) = line.split_once("url(").map(|(_, url)| url) else {
+            continue;
+        };
+        let Some((url, _)) = url.split_once(')') else {
+            return Err(format!(
+                "invalid CSS import in {}",
+                stylesheet_path.display()
+            ));
+        };
+        let url = url.trim().trim_matches('"').trim_matches('\'');
+        if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("data:") {
+            continue;
+        }
+
+        let imported = stylesheet_path
+            .parent()
+            .ok_or_else(|| format!("stylesheet {} has no parent", stylesheet_path.display()))?
+            .join(url);
+        if !imported.is_file() {
+            return Err(format!(
+                "CSS import {url} from {} is missing",
+                stylesheet_path.display()
+            ));
+        }
+        validate_css_imports(&imported, visited)?;
+    }
     Ok(())
 }
 
@@ -61,6 +139,3 @@ fn cli_binary_name() -> &'static str {
         "aurelia"
     }
 }
-
-#[cfg(feature = "desktop-gui")]
-const SPACE_THEME_ROOT: &str = include_str!("../../assets/spacetheme/css/root.css");

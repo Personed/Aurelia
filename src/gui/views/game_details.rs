@@ -77,6 +77,130 @@ pub(super) enum OperationView {
     },
 }
 
+/// Welcome and Steam authentication screen shown before the library is ready.
+#[cfg(feature = "desktop-gui")]
+#[component]
+pub(crate) fn LoginView(
+    loading: bool,
+    bridge_error: Option<String>,
+    operation: Option<OperationView>,
+    busy: bool,
+    on_login: EventHandler<()>,
+    on_cancel_login: EventHandler<()>,
+) -> Element {
+    let version = env!("CARGO_PKG_VERSION");
+    let login = match operation.as_ref() {
+        Some(OperationView::Login {
+            message,
+            qr_svg,
+            error,
+        }) => Some((message.as_str(), qr_svg.as_deref(), *error)),
+        _ => None,
+    };
+
+    rsx! {
+        main { class: "aurelia-auth-shell",
+            header { class: "auth-topbar",
+                div { class: "brand-lockup",
+                    div { class: "brand-mark", "A" }
+                    div {
+                        strong { "AURELIA" }
+                        span { "SPACE THEME FOR STEAM" }
+                    }
+                }
+                span { class: "auth-version", "DESKTOP · {version}" }
+            }
+            section { class: "auth-content",
+                div { class: "auth-story",
+                    span { class: "eyebrow", "YOUR STEAM LIBRARY, IN ONE PLACE" }
+                    h1 { "Play your library your way." }
+                    p { class: "auth-lede",
+                        "Connect your Steam account to browse your games, manage installs, and launch from Aurelia."
+                    }
+                    div { class: "auth-feature-list",
+                        div { class: "auth-feature",
+                            span { class: "auth-feature-number", "01" }
+                            span { "Scan a secure QR code with Steam Mobile" }
+                        }
+                        div { class: "auth-feature",
+                            span { class: "auth-feature-number", "02" }
+                            span { "Approve sign-in inside the Steam app" }
+                        }
+                        div { class: "auth-feature",
+                            span { class: "auth-feature-number", "03" }
+                            span { "Your games appear here, ready to play" }
+                        }
+                    }
+                }
+                section { class: "auth-card",
+                    div { class: "auth-card-kicker",
+                        span { class: "auth-card-icon", "↗" }
+                        span { class: "eyebrow", "STEAM ACCOUNT" }
+                    }
+                    h2 { "Sign in to Steam" }
+                    p { class: "auth-card-description",
+                        "Use Steam Mobile to approve your sign-in. Aurelia never asks for your Steam password."
+                    }
+                    if let Some((message, qr_svg, error)) = login {
+                        div { class: if error { "auth-login-state error" } else { "auth-login-state" },
+                            if let Some(svg) = qr_svg {
+                                div { class: "auth-qr", dangerous_inner_html: "{svg}" }
+                            } else if error {
+                                div { class: "auth-login-icon error", "!" }
+                            } else {
+                                div { class: "auth-spinner" }
+                            }
+                            p { class: "auth-status", "{message}" }
+                            if busy {
+                                button {
+                                    class: "text-button auth-cancel",
+                                    onclick: move |_| on_cancel_login.call(()),
+                                    "Cancel sign in"
+                                }
+                            } else {
+                                button {
+                                    class: "aurelia-button primary auth-primary",
+                                    onclick: move |_| on_login.call(()),
+                                    "Try again"
+                                }
+                            }
+                        }
+                    } else if loading {
+                        div { class: "auth-loading",
+                            div { class: "auth-spinner" }
+                            span { "Checking your Steam session…" }
+                        }
+                    } else {
+                        button {
+                            class: "aurelia-button primary auth-primary",
+                            disabled: busy,
+                            onclick: move |_| on_login.call(()),
+                            "Sign in with Steam"
+                        }
+                        div { class: "auth-assurance",
+                            span { class: "auth-assurance-icon", "✓" }
+                            span { "Approval happens in Steam Mobile" }
+                        }
+                    }
+                    if login.is_none() {
+                        if let Some(error) = bridge_error {
+                            div { class: "auth-error-message", "{error}" }
+                        }
+                    }
+                    div { class: "auth-card-divider" }
+                    p { class: "auth-card-footnote",
+                        "Keep Steam Mobile open while Aurelia checks your sign-in."
+                    }
+                }
+            }
+            footer { class: "auth-footer",
+                span { "AURELIA DESKTOP" }
+                span { "A Rust-first Steam library and game launcher" }
+            }
+        }
+    }
+}
+
 #[cfg(feature = "desktop-gui")]
 #[component]
 pub(crate) fn GameDetailsView(
@@ -92,13 +216,13 @@ pub(crate) fn GameDetailsView(
         return rsx! {
             section { class: "game-details-panel empty-selection",
                 div { class: "empty-icon", "A" }
-                h2 { "Your Steam library" }
-                p { "Sign in with Steam to sync your games, or choose a game from the library." }
+                h2 { "Your library is ready" }
+                p { "No games are in this Steam library yet. Add a game to your account, or connect another account." }
                 button {
                     class: "aurelia-button primary",
                     disabled: busy,
                     onclick: move |_| on_login.call(()),
-                    "Sign in with Steam"
+                    "Connect another Steam account"
                 }
                 if let Some(OperationView::Login { message, qr_svg, error }) = operation {
                     div { class: if error { "operation-status error login-status" } else { "operation-status login-status" },
@@ -165,12 +289,6 @@ pub(crate) fn GameDetailsView(
                             onclick: move |_| on_action.call(action),
                             "{action.label()}"
                         }
-                    }
-                    button {
-                        class: "aurelia-button sign-in-action",
-                        disabled: busy,
-                        onclick: move |_| on_login.call(()),
-                        "Steam sign in"
                     }
                 }
                 if let Some(operation) = operation {

@@ -88,6 +88,33 @@ impl CliBridge {
         &self.executable
     }
 
+    /// Check the saved Steam session without starting a new login flow.
+    pub async fn session_is_authenticated(&self) -> Result<bool> {
+        let mut command = Command::new(&self.executable);
+        command
+            .args(["--json", "login", "--health"])
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        hide_console(&mut command);
+        let output = command
+            .output()
+            .await
+            .with_context(|| format!("could not start {}", self.executable.display()))?;
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let message = stderr
+                .lines()
+                .chain(stdout.lines())
+                .find_map(cli_error_message)
+                .unwrap_or_else(|| format!("Aurelia CLI exited with {}", output.status));
+            bail!(message);
+        }
+
+        parse_session_health(&stdout)
+    }
+
     /// Load the current library from the CLI's JSON output.
     pub async fn list_games(&self) -> Result<Vec<GameSummary>> {
         let mut command = Command::new(&self.executable);
@@ -176,6 +203,16 @@ impl CliBridge {
             _stdin: stdin,
         })
     }
+}
+
+/// Parse the `logged_in` state from `aurelia --json login --health`.
+pub fn parse_session_health(raw: &str) -> Result<bool> {
+    let value: serde_json::Value =
+        serde_json::from_str(raw).context("invalid session health JSON")?;
+    value
+        .get("logged_in")
+        .and_then(serde_json::Value::as_bool)
+        .context("Aurelia CLI returned no logged_in session status")
 }
 
 impl CliProcess {
@@ -362,3 +399,20 @@ fn hide_console(command: &mut Command) {
 
 #[cfg(not(windows))]
 fn hide_console(_command: &mut Command) {}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_session_health;
+
+    #[test]
+    fn session_health_reports_logged_in_state() {
+        assert!(parse_session_health(r#"{"logged_in":true,"account":"alice"}"#).unwrap());
+        assert!(!parse_session_health(r#"{"logged_in":false}"#).unwrap());
+    }
+
+    #[test]
+    fn session_health_rejects_malformed_or_missing_status() {
+        assert!(parse_session_health("not json").is_err());
+        assert!(parse_session_health(r#"{"account":"alice"}"#).is_err());
+    }
+}

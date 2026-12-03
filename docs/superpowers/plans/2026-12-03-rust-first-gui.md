@@ -25,6 +25,8 @@
 - Login QR events emitted on stderr remain visible to the Rust GUI.
 - A malformed progress line does not mark a failed install or launch as successful.
 - Dioxus asset URLs and relative CSS imports continue to resolve in the packaged Windows build.
+- The no-library startup state is a dedicated Steam QR sign-in screen, not an empty library page.
+- `aurelia --json login --health` distinguishes an unsigned session from a valid account with an empty game library.
 
 ---
 
@@ -122,3 +124,15 @@
 - [x] Publish the prerelease using the matching tag, then download and validate both public Windows GUI archives and their checksums.
 - [x] Start the packaged GUI on the Windows x64 and ARM64 runners and verify startup, bundled theme assets, and sibling CLI resolution.
 - [x] Complete the Codex goal only after the public Windows archives, checksums, and startup checks are verified.
+
+### Rework after first user review
+
+The first public archive launched but the supplied screenshot showed unstyled browser-default HTML and no dedicated login screen. Investigation confirmed that Dioxus Desktop resolves `/assets/...` beside the executable, while the first archive omitted that directory; the startup smoke check did not check asset availability.
+
+- [x] Stage the complete `assets/` directory beside Cargo-built GUI executables for local and CI runs.
+- [x] Include the generated assets directory in both Windows release archives.
+- [x] Extend the packaged GUI smoke check to open and validate the SpaceTheme root, imports, and Aurelia adapter stylesheets.
+- [x] Add a dedicated Steam QR login screen and transition to the library after sign-in or when saved games are available.
+- [x] Query the existing session-health command before loading games, so a valid account with zero games lands in the empty library state.
+- [x] Set the native window title and initial/minimum size for the desktop UI.
+- [ ] Publish and download `v0.6.0-alpha.2`; verify its Windows assets, hashes, and startup checks before completing the goal.

@@ -1,7 +1,7 @@
 //! Main library screen and Aurelia CLI task coordination.
 
 #[cfg(feature = "desktop-gui")]
-use super::game_details::{GameDetailsView, OperationView, ProgressView};
+use super::game_details::{GameDetailsView, LoginView, OperationView, ProgressView};
 #[cfg(feature = "desktop-gui")]
 use super::{GameAction, command_for_action};
 #[cfg(feature = "desktop-gui")]
@@ -20,6 +20,7 @@ pub(crate) fn LibraryView() -> Element {
     let mut games = use_signal(Vec::<GameSummary>::new);
     let mut loading = use_signal(|| true);
     let mut load_error = use_signal(|| None::<String>);
+    let mut library_ready = use_signal(|| false);
     let mut search = use_signal(String::new);
     let mut installed_only = use_signal(|| false);
     let mut selected_id = use_signal(|| None::<u32>);
@@ -34,12 +35,23 @@ pub(crate) fn LibraryView() -> Element {
         match bridge.read().clone() {
             Ok(bridge) => {
                 spawn(async move {
-                    match bridge.list_games().await {
-                        Ok(result) => {
-                            if selected_id().is_none() {
-                                selected_id.set(result.first().map(|game| game.app_id));
+                    match bridge.session_is_authenticated().await {
+                        Ok(true) => {
+                            library_ready.set(true);
+                            match bridge.list_games().await {
+                                Ok(result) => {
+                                    if selected_id().is_none() {
+                                        selected_id.set(result.first().map(|game| game.app_id));
+                                    }
+                                    games.set(result);
+                                }
+                                Err(error) => load_error.set(Some(error.to_string())),
                             }
-                            games.set(result);
+                        }
+                        Ok(false) => {
+                            library_ready.set(false);
+                            selected_id.set(None);
+                            games.set(Vec::new());
                         }
                         Err(error) => load_error.set(Some(error.to_string())),
                     }
@@ -67,6 +79,20 @@ pub(crate) fn LibraryView() -> Element {
     let current_error = load_error.read().clone();
     let visible_count = filtered_games.len();
     let total_count = game_list.len();
+    let version = env!("CARGO_PKG_VERSION");
+
+    if !library_ready() {
+        return rsx! {
+            LoginView {
+                loading: loading(),
+                bridge_error: current_error,
+                operation: operation_view,
+                busy,
+                on_login: move |_| start_qr_login(bridge, operation, active_task, refresh, library_ready),
+                on_cancel_login: move |_| cancel_qr_login(operation, active_task),
+            }
+        };
+    }
 
     rsx! {
         main { class: "aurelia-library",
@@ -83,8 +109,8 @@ pub(crate) fn LibraryView() -> Element {
                     button {
                         class: "aurelia-button primary sign-in-button",
                         disabled: busy,
-                        onclick: move |_| start_qr_login(bridge, operation, active_task, refresh),
-                        "Sign in with Steam"
+                        onclick: move |_| start_qr_login(bridge, operation, active_task, refresh, library_ready),
+                        "Switch Steam account"
                     }
                     button {
                         class: "icon-button refresh-button",
@@ -142,7 +168,7 @@ pub(crate) fn LibraryView() -> Element {
                         } else if filtered_games.is_empty() {
                             div { class: "library-state empty-state",
                                 strong { if search_text.is_empty() { "No games yet" } else { "No matches" } }
-                                p { if search_text.is_empty() { "Sign in to load your Steam library." } else { "Try another search or clear the installed filter." } }
+                                p { if search_text.is_empty() { "This Steam account has no games in its library yet." } else { "Try another search or clear the installed filter." } }
                             }
                         } else {
                             for game in filtered_games.iter() {
@@ -176,7 +202,7 @@ pub(crate) fn LibraryView() -> Element {
                     footer { class: "sidebar-footer",
                         span { class: "online-indicator" }
                         span { "Aurelia desktop" }
-                        span { class: "footer-version", "0.6 preview" }
+                        span { class: "footer-version", "{version}" }
                     }
                 }
                 section { class: "library-main",
@@ -189,7 +215,7 @@ pub(crate) fn LibraryView() -> Element {
                                 start_game_action(bridge, operation, active_task, refresh, action, game);
                             }
                         },
-                        on_login: move |_| start_qr_login(bridge, operation, active_task, refresh),
+                        on_login: move |_| start_qr_login(bridge, operation, active_task, refresh, library_ready),
                         on_stop: move |_| request_stop(bridge, operation),
                         on_cancel_login: move |_| cancel_qr_login(operation, active_task),
                     }
@@ -205,6 +231,7 @@ fn start_qr_login(
     mut operation: Signal<Option<OperationView>>,
     mut active_task: Signal<Option<Task>>,
     mut refresh: Signal<u64>,
+    mut library_ready: Signal<bool>,
 ) {
     let bridge = match bridge.read().clone() {
         Ok(bridge) => bridge,
@@ -298,6 +325,7 @@ fn start_qr_login(
             error,
         }));
         if signed_in && !error {
+            library_ready.set(true);
             refresh += 1;
         }
         active_task.set(None);

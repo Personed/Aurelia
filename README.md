@@ -147,12 +147,15 @@ See the [releases page](https://github.com/Drackrath/Aurelia/releases/latest).
 
 The Windows GUI archive is published on the [GitHub Releases page](https://github.com/Personed/Aurelia/releases).
 Download `aurelia_windows_gui_x86_64.zip` (or the ARM64 archive on ARM Windows), extract the
-folder, and run `Start-Aurelia.cmd` or `aurelia-gui.exe`. Keep `aurelia.exe` beside the GUI;
-the app uses it for sign-in, library data, downloads, updates, and launching games.
+folder, and run `Start-Aurelia.cmd` or `aurelia-gui.exe`. Keep `aurelia.exe` and the `assets`
+folder beside the GUI; the app uses the CLI for sign-in, library data, downloads, updates,
+and launching games, and the assets folder provides the SpaceTheme styles.
 
 The GUI requires the Microsoft Edge WebView2 Runtime. Windows 11 includes it. If it is not
 installed, get the Evergreen Runtime from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
-The archive includes both executables and the Aurelia and SpaceTheme license notices.
+The archive includes both executables, the complete theme CSS, and the Aurelia and SpaceTheme
+license notices. The GUI opens with Steam QR sign-in when no saved session is available; otherwise
+it opens the library. The library includes search, install, update, launch, and progress states.
 
 ```bash
 curl -LO https://github.com/Drackrath/Aurelia/releases/latest/download/aurelia_linux_x86_64
@@ -210,7 +213,8 @@ the optional desktop app and CLI together, run:
 cargo build --release --features desktop-gui --bin aurelia --bin aurelia-gui
 ```
 
-The GUI binary is produced beside the CLI as `aurelia-gui.exe` on Windows.
+The GUI binary and its `assets` directory are produced beside the CLI as `aurelia-gui.exe` on
+Windows.
 
 ---
 
