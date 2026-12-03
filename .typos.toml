@@ -19,4 +19,6 @@ extend-exclude = [
     "target/",
     # Valve's protos, vendored as-is
     "proto/",
+    # SpaceTheme's CSS source, vendored unchanged under its MIT license
+    "assets/spacetheme/",
 ]
