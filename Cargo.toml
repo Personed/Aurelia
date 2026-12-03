@@ -17,6 +17,15 @@ path = "src/lib.rs"
 name = "aurelia"
 path = "src/main.rs"
 
+[[bin]]
+name = "aurelia-gui"
+path = "src/gui/main.rs"
+required-features = ["desktop-gui"]
+
+[features]
+default = []
+desktop-gui = ["dep:dioxus"]
+
 [dependencies]
 anyhow = "1"
 async-trait = "0.1"
@@ -52,12 +61,13 @@ steam-cdn = { package = "aurelia-steam-cdn", version = "5.3.0" } # Fork on aurel
 libc = "0.2"
 regex = "1"
 sysinfo = { version = "0.40", default-features = false, features = ["system", "disk"] } # Enumerate/kill aurelia processes for `kill`/`daemon`; `disk` for library free-space checks
-qrcode = { version = "0.15", default-features = false } # Terminal QR rendering for `login --qr`
+qrcode = { version = "0.15", default-features = false, features = ["svg"] } # Terminal QR rendering and GUI login
 chacha20poly1305 = "0.11"
 argon2 = "0.6"
 zeroize = "1" # Wipe secrets on drop
 keyring = { version = "3", default-features = false, features = ["sync-secret-service", "crypto-rust", "windows-native", "apple-native"] }
 unicode-width = "0.2" # Display width for CLI table columns
+dioxus = { version = "=0.7.3", default-features = false, features = ["desktop", "launch", "lib"], optional = true }
 
 [build-dependencies]
 # Pure-Rust protobuf codegen (no protoc) for the CloudConfigStore messages used by

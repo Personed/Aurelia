@@ -1,0 +1,23 @@
+:root {
+    color-scheme: dark;
+    font-family: "Motiva Sans", Arial, sans-serif;
+}
+
+html,
+body,
+#main {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    background: rgb(var(--st-background));
+    color: rgb(220, 220, 220);
+}
+
+.aurelia-library {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 100%;
+    padding: 28px;
+    background: rgb(var(--st-background));
+}
