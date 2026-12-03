@@ -37,7 +37,7 @@ jobs:
       # keyring's secret-service backend links D-Bus.
       - name: Install system dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.0"
@@ -48,6 +48,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
+      - name: Clippy desktop GUI
+        if: runner.os != 'macOS'
+        run: cargo clippy --locked --features desktop-gui --bin aurelia-gui -- -D warnings
       # Lint is denied in Cargo.toml.
       - name: No too_many_arguments exceptions
         if: runner.os == 'Linux'
@@ -68,7 +71,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install system dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.0"
@@ -78,6 +81,31 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Run tests
         run: cargo test --no-fail-fast
+      - name: Build desktop GUI
+        run: cargo build --locked --features desktop-gui --bin aurelia --bin aurelia-gui
+      - name: Check GUI package paths (Windows)
+        if: runner.os == 'Windows'
+        run: .\target\debug\aurelia-gui.exe --smoke-test
+      - name: Check GUI package paths (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          ./target/debug/aurelia-gui --smoke-test
+      - name: Start the desktop GUI (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $gui = (Resolve-Path ".\target\debug\aurelia-gui.exe").Path
+          $process = Start-Process -FilePath $gui -PassThru -WindowStyle Hidden
+          try {
+            Start-Sleep -Seconds 10
+            if ($process.HasExited) {
+              throw "Aurelia GUI exited during startup."
+            }
+          } finally {
+            if (!$process.HasExited) {
+              Stop-Process -Id $process.Id -Force
+            }
+          }
 
   doc:
     runs-on: ubuntu-24.04

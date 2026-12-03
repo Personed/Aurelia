@@ -1,8 +1,8 @@
-<img src="assets/aurelia_logo_v6.svg" alt="Aurelia, the command-line Steam client and launcher written in Rust" title="Aurelia" align="left" height="80" />
+<img src="assets/aurelia_logo_v6.svg" alt="Aurelia, the Rust-first Steam client and launcher" title="Aurelia" align="left" height="80" />
 
-# Aurelia: a command-line Steam client and launcher for Linux, macOS and Windows
+# Aurelia: a Rust-first Steam client and launcher for Linux, macOS and Windows
 
-**A fast, lightweight, headless Steam launcher and library manager written in Rust. Install, update and play your Steam games entirely from the terminal.**
+**A fast Steam library and launcher with a scriptable Rust CLI and a Rust desktop GUI. Install, update and play games from the interface or terminal.**
 
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust-orange.svg)](https://www.rust-lang.org/)
@@ -23,14 +23,13 @@
 >
 > Use Aurelia entirely **at your own risk**. The authors accept no liability for damage to your Steam installation, lost data, or banned or suspended accounts.
 
-Aurelia is a pure command-line Steam launcher and library manager. No CEF, no WebViews,
-no GUI. It talks to Steam's real network protocols through
-[`steam-vent`](https://codeberg.org/steam-vent/steam-vent), so you can log in, manage your
-library, install and update games, sync Steam Cloud saves, manage Steam Workshop content,
-see your friends and chat with them, and launch titles (natively, through Proton or Wine on
-Linux, or through an in-Wine Steam client on macOS) entirely from a terminal or a script.
+Aurelia is a Rust-first Steam client with a headless CLI and a desktop library interface.
+Both use Steam's real network protocols through
+[`steam-vent`](https://codeberg.org/steam-vent/steam-vent). The CLI supports scripting and
+headless use; the desktop app is written in Rust with Dioxus and incorporates the supplied
+[SpaceTheme for Steam](https://github.com/SpaceTheme/Steam/) CSS.
 
-Because it never needs a desktop session, it runs where the official Steam client can't:
+The CLI never needs a desktop session, so it runs where the official Steam client can't:
 over SSH, on a headless Linux server, in a container, on a low-memory box, or as one step
 inside a shell script. Every command speaks `--json`, so it is equally at home as a backend
 for another launcher.
@@ -86,7 +85,7 @@ aurelia play 1245620
 |---|---|---|---|---|
 | **Architecture** | Electron + C++ | C++ with Qt | C++ (proprietary) | Pure Rust |
 | **Idle RAM** | ~400-800 MB | ~100-200 MB | ~50 MB (per run) | < 50 MB |
-| **Interface** | Desktop GUI | Desktop GUI | CLI (scriptable) | CLI (scriptable) |
+| **Interface** | Desktop GUI | Desktop GUI | CLI (scriptable) | CLI + desktop GUI |
 | **Scope** | Everything | Library + launch | Install, update, Workshop | Library, install, launch, Cloud, Workshop, DLC, friends, chat |
 | **Download engine** | CDN + P2P LAN | Standard CDN | Standard CDN | Multi-threaded CDN |
 | **Authentication** | Full | Core | Full (+ anonymous) | Full (tokens, mobile app, Guard) |
@@ -144,6 +143,17 @@ Every release ships static-ish binaries for `linux_x86_64`, `linux_arm64`,
 `windows_x86_64`, `windows_arm64`, `macos_arm64` and `macos_x86_64`.
 See the [releases page](https://github.com/Drackrath/Aurelia/releases/latest).
 
+### Windows desktop GUI (preview)
+
+The Windows GUI archive is published on the [GitHub Releases page](https://github.com/Personed/Aurelia/releases).
+Download `aurelia_windows_gui_x86_64.zip` (or the ARM64 archive on ARM Windows), extract the
+folder, and run `Start-Aurelia.cmd` or `aurelia-gui.exe`. Keep `aurelia.exe` beside the GUI;
+the app uses it for sign-in, library data, downloads, updates, and launching games.
+
+The GUI requires the Microsoft Edge WebView2 Runtime. Windows 11 includes it. If it is not
+installed, get the Evergreen Runtime from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
+The archive includes both executables and the Aurelia and SpaceTheme license notices.
+
 ```bash
 curl -LO https://github.com/Drackrath/Aurelia/releases/latest/download/aurelia_linux_x86_64
 chmod +x aurelia_linux_x86_64 && sudo mv aurelia_linux_x86_64 /usr/local/bin/aurelia
@@ -180,7 +190,7 @@ sudo apt-get update
 sudo apt-get install build-essential pkg-config libssl-dev libx11-dev libxi-dev \
   libxrandr-dev libxinerama-dev libxcursor-dev libxkbcommon-dev libasound2-dev \
   libudev-dev libwayland-dev libgtk-3-dev libpulse-dev libdbus-1-dev \
-  libegl1-mesa-dev libgles2-mesa-dev liblzma-dev
+  libegl1-mesa-dev libgles2-mesa-dev liblzma-dev libwebkit2gtk-4.1-dev
 ```
 
 Windows and macOS need only the Rust toolchain.
@@ -193,7 +203,14 @@ cd Aurelia
 cargo build --release
 ```
 
-The binary is produced at `target/release/aurelia` (`aurelia.exe` on Windows).
+The CLI binary is produced at `target/release/aurelia` (`aurelia.exe` on Windows). To build
+the optional desktop app and CLI together, run:
+
+```bash
+cargo build --release --features desktop-gui --bin aurelia --bin aurelia-gui
+```
+
+The GUI binary is produced beside the CLI as `aurelia-gui.exe` on Windows.
 
 ---
 
@@ -310,9 +327,9 @@ a standalone install. Each config directory gets its own session daemon.
 
 ### Is there a Steam client that works without a GUI?
 
-Yes. That is exactly what Aurelia is. It is a pure CLI Steam client: no Electron, no CEF, no
-embedded browser, no desktop session required. You can log in, install games, update them,
-sync Cloud saves and launch titles from a terminal or a shell script.
+Yes. The Aurelia CLI is headless: it does not need Electron, CEF, an embedded browser, or a
+desktop session. You can log in, install games, update them, sync Cloud saves and launch
+titles from a terminal or a shell script.
 
 ### Can I install and play Steam games over SSH or on a headless server?
 

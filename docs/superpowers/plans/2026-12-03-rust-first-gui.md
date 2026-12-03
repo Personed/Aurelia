@@ -100,10 +100,10 @@
 - Consumes: `aurelia.exe`, `aurelia-gui.exe`, assets, and license files.
 - Produces: `aurelia_windows_gui_x86_64.zip` and the matching Windows ARM64 zip where the native runner is available.
 
-- [ ] Add CI setup for the Linux WebView build dependencies and Windows GUI compilation.
-- [ ] Add release staging that places the GUI binary, CLI sibling, GPL and MIT license notices, and start instructions in the Windows archive.
-- [ ] Add a non-interactive GUI startup check and run it in the Windows release job.
-- [ ] Update README with the Windows download and WebView2 requirement.
+- [x] Add CI setup for the Linux WebView build dependencies and native GUI builds across desktop runners.
+- [x] Add release staging that places the GUI binary, CLI sibling, GPL and MIT license notices, and start instructions in the Windows archive.
+- [x] Add package-path and GUI process startup checks to the Windows CI and release jobs.
+- [x] Update README with the Windows download and WebView2 requirement.
 - [ ] Validate workflow YAML, asset paths, version metadata, and the Linux build/test suite.
 
 ### Task 5: Publish and verify the Windows pre-release

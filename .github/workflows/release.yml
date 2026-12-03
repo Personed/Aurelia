@@ -44,9 +44,11 @@ jobs:
           - name: windows-x86_64
             os: windows-latest
             asset: aurelia_windows_x86_64.exe
+            gui_asset: aurelia_windows_gui_x86_64.zip
           - name: windows-arm64
             os: windows-11-arm
             asset: aurelia_windows_arm64.exe
+            gui_asset: aurelia_windows_gui_arm64.zip
           - name: macos-arm64
             os: macos-15
             asset: aurelia_macos_arm64
@@ -101,6 +103,10 @@ jobs:
         if: matrix.builder != 'nix'
         run: cargo build --release
 
+      - name: Build Aurelia desktop GUI (Windows)
+        if: runner.os == 'Windows'
+        run: cargo build --locked --release --features desktop-gui --bin aurelia --bin aurelia-gui
+
       - name: Install Nix
         if: matrix.builder == 'nix'
         uses: cachix/install-nix-action@v31
@@ -126,6 +132,58 @@ jobs:
             chmod +x "dist/${{ matrix.asset }}"
           fi
 
+      - name: Stage, extract, and smoke-test Windows GUI archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $stage = "dist\aurelia-windows-gui"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "target\release\aurelia.exe" "$stage\aurelia.exe"
+          Copy-Item "target\release\aurelia-gui.exe" "$stage\aurelia-gui.exe"
+          Copy-Item "LICENSE" "$stage\LICENSE-Aurelia-GPL-3.0-or-later.txt"
+          Copy-Item "assets\spacetheme\LICENSE" "$stage\LICENSE-SpaceTheme-MIT.txt"
+          Copy-Item "assets\spacetheme\SOURCE.md" "$stage\SpaceTheme-SOURCE.md"
+          Copy-Item "packaging\windows\Start-Aurelia.cmd" "$stage\Start-Aurelia.cmd"
+          Copy-Item "packaging\windows\README.txt" "$stage\README.txt"
+          $archive = "dist\${{ matrix.gui_asset }}"
+          Compress-Archive -Path "$stage\*" -DestinationPath $archive -Force
+
+          $smoke = "dist\gui-smoke"
+          Expand-Archive -LiteralPath $archive -DestinationPath $smoke -Force
+          & "$smoke\aurelia.exe" --version
+          if ($LASTEXITCODE -ne 0) {
+            throw "Packaged Aurelia CLI smoke check failed with exit code $LASTEXITCODE."
+          }
+          @(
+            "aurelia.exe",
+            "aurelia-gui.exe",
+            "LICENSE-Aurelia-GPL-3.0-or-later.txt",
+            "LICENSE-SpaceTheme-MIT.txt",
+            "SpaceTheme-SOURCE.md",
+            "Start-Aurelia.cmd"
+          ) | ForEach-Object {
+            if (!(Test-Path (Join-Path $smoke $_))) {
+              throw "GUI archive is missing $_."
+            }
+          }
+          & "$smoke\aurelia-gui.exe" --smoke-test
+          if ($LASTEXITCODE -ne 0) {
+            throw "Packaged GUI smoke check failed with exit code $LASTEXITCODE."
+          }
+
+          $gui = (Resolve-Path "$smoke\aurelia-gui.exe").Path
+          $process = Start-Process -FilePath $gui -PassThru -WindowStyle Hidden
+          try {
+            Start-Sleep -Seconds 10
+            if ($process.HasExited) {
+              throw "Packaged Aurelia GUI exited during startup."
+            }
+          } finally {
+            if (!$process.HasExited) {
+              Stop-Process -Id $process.Id -Force
+            }
+          }
+
       # Build a Debian package for standalone `apt`/`dpkg` installs (independent of
       # Heroic, which fetches the raw binary above). cargo-deb auto-detects the
       # runner's architecture, so the x86_64 and arm64 Linux jobs each emit their
@@ -148,6 +206,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           asset="dist/${{ matrix.asset }}"
+          assets=("$asset")
+          if [ -n "${{ matrix.gui_asset }}" ]; then
+            assets+=("dist/${{ matrix.gui_asset }}")
+          fi
           # rc/beta/alpha/pre tags: prereleases.
           # Hotfixes like v0.1.37-2 stay releases.
           pre=()
@@ -156,11 +218,11 @@ jobs:
           esac
           # Codename from the version module.
           codename=$(sed -n '/macro_rules! codename/,/^}/s/^ *"\(.*\)"$/\1/p' src/core/version.rs)
-          gh release create "$GITHUB_REF_NAME" "$asset" \
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Aurelia $GITHUB_REF_NAME${codename:+ $codename}" \
             --generate-notes "${pre[@]}" 2>/dev/null \
-          || gh release upload "$GITHUB_REF_NAME" "$asset" --repo "$GITHUB_REPOSITORY" --clobber
+          || gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
 
       # Attach the .deb (built above) to the same release. Runs after the step
       # above, so the release is guaranteed to exist by now. cargo-deb names it
