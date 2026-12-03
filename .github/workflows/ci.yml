@@ -90,22 +90,15 @@ jobs:
         if: runner.os != 'Windows'
         run: |
           ./target/debug/aurelia-gui --smoke-test
-      - name: Start the desktop GUI (Windows)
+      - name: Verify rendered Steam login in WebView2 (Windows)
         if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $gui = (Resolve-Path ".\target\debug\aurelia-gui.exe").Path
-          $process = Start-Process -FilePath $gui -PassThru -WindowStyle Hidden
-          try {
-            Start-Sleep -Seconds 10
-            if ($process.HasExited) {
-              throw "Aurelia GUI exited during startup."
-            }
-          } finally {
-            if (!$process.HasExited) {
-              Stop-Process -Id $process.Id -Force
-            }
-          }
+        run: node scripts/check-windows-gui.mjs target/debug/aurelia-gui.exe dist/gui-smoke.png
+      - name: Save captured Steam login (Windows)
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-login-screenshot
+          path: dist/gui-smoke.png
 
   doc:
     runs-on: ubuntu-24.04

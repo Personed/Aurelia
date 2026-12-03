@@ -177,18 +177,16 @@ jobs:
             throw "Packaged GUI smoke check failed with exit code $LASTEXITCODE."
           }
 
-          $gui = (Resolve-Path "$smoke\aurelia-gui.exe").Path
-          $process = Start-Process -FilePath $gui -PassThru -WindowStyle Hidden
-          try {
-            Start-Sleep -Seconds 10
-            if ($process.HasExited) {
-              throw "Packaged Aurelia GUI exited during startup."
-            }
-          } finally {
-            if (!$process.HasExited) {
-              Stop-Process -Id $process.Id -Force
-            }
-          }
+      - name: Verify rendered Steam login from the Windows archive
+        if: runner.os == 'Windows'
+        run: node scripts/check-windows-gui.mjs dist/gui-smoke/aurelia-gui.exe dist/gui-smoke.png
+
+      - name: Save captured Steam login (Windows)
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}-login-screenshot
+          path: dist/gui-smoke.png
 
       # Build a Debian package for standalone `apt`/`dpkg` installs (independent of
       # Heroic, which fetches the raw binary above). cargo-deb auto-detects the

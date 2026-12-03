@@ -26,9 +26,7 @@ fn main() {
     }
 }
 
-/// Dioxus Desktop serves `asset!` URLs from an `assets/` directory beside the
-/// executable. Cargo does not stage that directory, so copy it into the active
-/// target profile for both local runs and packaged builds.
+/// Stage `/assets/` where Dioxus Desktop looks for them in Cargo builds.
 fn copy_desktop_assets() {
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_DESKTOP_GUI");
     if env::var_os("CARGO_FEATURE_DESKTOP_GUI").is_none() {
@@ -43,7 +41,16 @@ fn copy_desktop_assets() {
         .ancestors()
         .find(|path| path.file_name() == Some(OsStr::new(&profile)))
         .expect("Cargo target profile directory");
-    let destination = profile_dir.join("assets");
+    let asset_root = if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        // Dioxus treats the executable directory as Contents/MacOS.
+        profile_dir
+            .parent()
+            .expect("Cargo target dir")
+            .join("Resources")
+    } else {
+        profile_dir.to_path_buf()
+    };
+    let destination = asset_root.join("assets");
 
     if destination.exists() {
         fs::remove_dir_all(&destination).expect("clear stale desktop assets");

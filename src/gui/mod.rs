@@ -34,10 +34,17 @@ pub fn smoke_test() -> Result<(), String> {
         return Err(format!("the Aurelia CLI is missing at {}", cli.display()));
     }
 
-    let asset_root = executable
+    let executable_dir = executable
         .parent()
-        .ok_or_else(|| "the GUI executable has no parent directory".to_string())?
-        .join("assets");
+        .ok_or_else(|| "the GUI executable has no parent directory".to_string())?;
+    let asset_root = if cfg!(target_os = "macos") {
+        executable_dir
+            .parent()
+            .ok_or_else(|| "the GUI executable has no bundle root".to_string())?
+            .join("Resources/assets")
+    } else {
+        executable_dir.join("assets")
+    };
     for required in [
         "aurelia-gui.css",
         "spacetheme/css/root.css",
