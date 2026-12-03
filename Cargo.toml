@@ -1,6 +1,6 @@
 [package]
 name = "aurelia-steam"
-version = "0.6.0-alpha.3"
+version = "0.6.0-alpha.4"
 edition = "2024"
 rust-version = "1.100"
 description = "Rust-first Steam client and launcher with CLI and desktop GUI"
@@ -24,7 +24,7 @@ required-features = ["desktop-gui"]
 
 [features]
 default = []
-desktop-gui = ["dep:dioxus"]
+desktop-gui = ["dep:dioxus", "dep:base64", "dep:webview2-com", "dep:windows-core"]
 
 [dependencies]
 anyhow = "1"
@@ -75,6 +75,9 @@ dioxus = { version = "=0.7.3", default-features = false, features = ["desktop", 
 protobuf-codegen = "3.7.2"
 
 [target.'cfg(windows)'.dependencies]
+base64 = { version = "0.22", optional = true }
+webview2-com = { version = "0.38", optional = true }
+windows-core = { version = "0.61", optional = true }
 # Used to stop the detached daemon from inheriting the spawning process's stdio
 # handles (otherwise a parent like Heroic never sees EOF and hangs).
 # Shell/Registry/Threading/WindowsAndMessaging: UAC-elevated game launch.

@@ -92,13 +92,13 @@ jobs:
           ./target/debug/aurelia-gui --smoke-test
       - name: Verify rendered Steam login in WebView2 (Windows)
         if: runner.os == 'Windows'
-        run: node scripts/check-windows-gui.mjs target/debug/aurelia-gui.exe dist/gui-smoke.png
+        run: ./scripts/check-windows-gui.ps1 target/debug/aurelia-gui.exe dist/render
       - name: Save captured Steam login (Windows)
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v7
         with:
           name: windows-login-screenshot
-          path: dist/gui-smoke.png
+          path: dist/render/gui-smoke.png
 
   doc:
     runs-on: ubuntu-24.04

@@ -3,6 +3,9 @@ use dioxus::prelude::*;
 
 #[component]
 pub(crate) fn App() -> Element {
+    #[cfg(windows)]
+    super::render_check::use_render_check();
+
     // Cargo builds do not run the Dioxus bundler. Request the staged assets by
     // URL so WebView2 never sees paths from the machine that built the binary.
     rsx! {

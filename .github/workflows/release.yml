@@ -100,7 +100,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build Aurelia (release)
-        if: matrix.builder != 'nix'
+        if: matrix.builder != 'nix' && runner.os != 'Windows'
         run: cargo build --release
 
       - name: Build Aurelia desktop GUI (Windows)
@@ -179,14 +179,14 @@ jobs:
 
       - name: Verify rendered Steam login from the Windows archive
         if: runner.os == 'Windows'
-        run: node scripts/check-windows-gui.mjs dist/gui-smoke/aurelia-gui.exe dist/gui-smoke.png
+        run: ./scripts/check-windows-gui.ps1 dist/gui-smoke/aurelia-gui.exe dist/render
 
       - name: Save captured Steam login (Windows)
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}-login-screenshot
-          path: dist/gui-smoke.png
+          path: dist/render/gui-smoke.png
 
       # Build a Debian package for standalone `apt`/`dpkg` installs (independent of
       # Heroic, which fetches the raw binary above). cargo-deb auto-detects the

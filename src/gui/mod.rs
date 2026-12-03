@@ -9,15 +9,32 @@ pub use model::{GameAssets, GameSummary, cli_binary_for, filter_games};
 #[cfg(feature = "desktop-gui")]
 mod app;
 
+#[cfg(all(feature = "desktop-gui", windows))]
+mod render_check;
+
 #[cfg(feature = "desktop-gui")]
 pub fn run() {
+    launch(None);
+}
+
+#[cfg(all(feature = "desktop-gui", windows))]
+pub fn check_render(output: std::path::PathBuf) {
+    launch(Some(output));
+}
+
+#[cfg(feature = "desktop-gui")]
+fn launch(render_output: Option<std::path::PathBuf>) {
     let window = dioxus::desktop::WindowBuilder::new()
         .with_title("Aurelia — Steam Library")
         .with_inner_size(dioxus::desktop::LogicalSize::new(1280.0, 800.0))
         .with_min_inner_size(dioxus::desktop::LogicalSize::new(960.0, 620.0));
-    let config = dioxus::desktop::Config::new().with_window(window);
+    let mut config = dioxus::desktop::Config::new().with_window(window);
+    if let Some(output) = &render_output {
+        config = config.with_data_directory(output.join("webview"));
+    }
     dioxus::LaunchBuilder::desktop()
         .with_cfg(config)
+        .with_context(render_output)
         .launch(app::App);
 }
 
