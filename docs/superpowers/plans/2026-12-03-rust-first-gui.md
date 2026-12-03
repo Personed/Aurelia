@@ -82,11 +82,11 @@
 - Consumes: Dioxus game view models and CLI events from Task 2.
 - Produces: search, installed filter, game selection, QR sign-in, install/update/play/stop actions, and visible operation progress.
 
-- [ ] Add failing tests for selected-game action labels and the install/update/play command choice.
-- [ ] Run the focused view-model tests and confirm they fail for the expected reason.
-- [ ] Implement the library layout, game detail panel, loading/empty/error states, authentication challenge UI, and progress state in Rust components.
-- [ ] Connect the primary actions to the command bridge and refresh library data when an operation completes.
-- [ ] Run focused tests and the complete Rust test suite.
+- [x] Add failing tests for selected-game action labels and the install/update/play command choice.
+- [x] Run the focused view-model tests and confirm they fail for the expected reason.
+- [x] Implement the library layout, game detail panel, loading/empty/error states, authentication challenge UI, and progress state in Rust components.
+- [x] Connect the primary actions to the command bridge and refresh library data when an operation completes.
+- [ ] Run the complete Rust test suite. Focused GUI tests pass locally; the full local run exhausted the ephemeral disk while linking existing test binaries, so CI must validate the full suite.
 
 ### Task 4: Package and verify the Windows GUI
 

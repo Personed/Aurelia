@@ -2,6 +2,7 @@
 
 pub mod cli;
 mod model;
+pub mod views;
 
 pub use model::{GameAssets, GameSummary, cli_binary_for, filter_games};
 

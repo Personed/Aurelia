@@ -46,6 +46,7 @@ pub enum CliCommand {
     Install { app_id: u32 },
     Update { app_id: u32 },
     Play { app_id: u32 },
+    StopGame { app_id: u32 },
     StopInstall { app_id: u32 },
     PauseInstall { app_id: u32 },
 }
@@ -131,6 +132,10 @@ impl CliBridge {
             CliCommand::Play { app_id: id } => {
                 app_id = id.to_string();
                 args.extend(["play", &app_id]);
+            }
+            CliCommand::StopGame { app_id: id } => {
+                app_id = id.to_string();
+                args.extend(["stop", &app_id]);
             }
             CliCommand::StopInstall { app_id: id } => {
                 app_id = id.to_string();

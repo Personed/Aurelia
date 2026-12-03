@@ -1,3 +1,4 @@
+use super::views::LibraryView;
 use dioxus::prelude::*;
 
 #[component]
@@ -15,6 +16,6 @@ pub(crate) fn App() -> Element {
             rel: "stylesheet",
             href: asset!("/assets/aurelia-gui.css"),
         }
-        main { class: "aurelia-library" }
+        LibraryView {}
     }
 }
