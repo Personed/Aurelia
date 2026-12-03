@@ -118,7 +118,7 @@
 - Produces: a public GitHub pre-release containing a validated Windows GUI archive.
 
 - [x] Set the first GUI distribution version to `0.6.0-alpha.1`; the release workflow's crate/tag check accepts `v0.6.0-alpha.1`.
-- [ ] Push the feature branch and wait for Windows build and smoke-check completion.
-- [ ] Publish the prerelease using the matching tag, then verify the Windows archive asset is publicly downloadable.
-- [ ] Start the packaged GUI on the Windows runner and verify its startup check, theme assets, and bundled CLI resolution.
-- [ ] Keep the Codex goal active if publication, Windows startup, or the artifact is still pending.
+- [x] Push the feature branch and wait for Windows build and smoke-check completion.
+- [x] Publish the prerelease using the matching tag, then download and validate both public Windows GUI archives and their checksums.
+- [x] Start the packaged GUI on the Windows x64 and ARM64 runners and verify startup, bundled theme assets, and sibling CLI resolution.
+- [x] Complete the Codex goal only after the public Windows archives, checksums, and startup checks are verified.
