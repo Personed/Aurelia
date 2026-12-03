@@ -1,5 +1,5 @@
 ===== aurelia =====
-Aurelia CLI Steam launcher
+Rust-first Steam client and launcher with CLI and desktop GUI
 Version: <version>
 
 Usage: aurelia [OPTIONS] <COMMAND>
