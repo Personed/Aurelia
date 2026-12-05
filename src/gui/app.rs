@@ -15,6 +15,14 @@ pub(crate) fn App() -> Element {
         }
         document::Link {
             rel: "stylesheet",
+            href: "/assets/spacetheme/css/regular.css",
+        }
+        document::Link {
+            rel: "stylesheet",
+            href: "/assets/spacetheme/css/startupLogin.custom.css",
+        }
+        document::Link {
+            rel: "stylesheet",
             href: "/assets/spacetheme/css/libraryroot.custom.css",
         }
         document::Link {

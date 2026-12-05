@@ -1,6 +1,8 @@
 //! Process bridge for the sibling Aurelia CLI.
 
-use crate::gui::model::GameSummary;
+use crate::gui::model::{
+    GameSummary, InstallPreview, StoreAppDetail, StoreAppRow, StoreEventItem, WishlistData,
+};
 use anyhow::{Context, Result, bail};
 use std::path::PathBuf;
 use std::process::{ExitStatus, Stdio};
@@ -40,19 +42,44 @@ pub enum CliEvent {
 }
 
 /// A GUI action routed through the existing CLI implementation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliCommand {
     LoginQr,
-    Install { app_id: u32 },
-    Update { app_id: u32 },
-    Play { app_id: u32 },
-    StopGame { app_id: u32 },
-    StopInstall { app_id: u32 },
-    PauseInstall { app_id: u32 },
+    Install {
+        app_id: u32,
+    },
+    InstallTo {
+        app_id: u32,
+        library: Option<String>,
+        language: Option<String>,
+    },
+    Update {
+        app_id: u32,
+    },
+    Play {
+        app_id: u32,
+    },
+    StopGame {
+        app_id: u32,
+    },
+    StopInstall {
+        app_id: u32,
+    },
+    PauseInstall {
+        app_id: u32,
+    },
+}
+
+/// Session details reported by `aurelia --json login --health`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionInfo {
+    pub logged_in: bool,
+    pub account: Option<String>,
+    pub steam_id: Option<u64>,
 }
 
 /// Resolved location of the CLI executable distributed beside the GUI.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CliBridge {
     executable: PathBuf,
 }
@@ -88,11 +115,11 @@ impl CliBridge {
         &self.executable
     }
 
-    /// Check the saved Steam session without starting a new login flow.
-    pub async fn session_is_authenticated(&self) -> Result<bool> {
+    async fn run_json(&self, args: &[&str]) -> Result<String> {
         let mut command = Command::new(&self.executable);
         command
-            .args(["--json", "login", "--health"])
+            .arg("--json")
+            .args(args)
             .stdin(Stdio::null())
             .kill_on_drop(true);
         hide_console(&mut command);
@@ -101,7 +128,7 @@ impl CliBridge {
             .await
             .with_context(|| format!("could not start {}", self.executable.display()))?;
 
-        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             let message = stderr
@@ -112,69 +139,143 @@ impl CliBridge {
             bail!(message);
         }
 
-        parse_session_health(&stdout)
+        Ok(stdout)
+    }
+
+    /// Check the saved Steam session without starting a new login flow.
+    pub async fn session_is_authenticated(&self) -> Result<bool> {
+        Ok(self.session_status().await?.logged_in)
+    }
+
+    /// Load the saved Steam session status and account metadata.
+    pub async fn session_status(&self) -> Result<SessionInfo> {
+        let stdout = self.run_json(&["login", "--health"]).await?;
+        parse_session_info(&stdout)
     }
 
     /// Load the current library from the CLI's JSON output.
     pub async fn list_games(&self) -> Result<Vec<GameSummary>> {
-        let mut command = Command::new(&self.executable);
-        command
-            .args(["--json", "list"])
-            .stdin(Stdio::null())
-            .kill_on_drop(true);
-        hide_console(&mut command);
-        let output = command
-            .output()
-            .await
-            .with_context(|| format!("could not start {}", self.executable.display()))?;
-
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let message = stderr
-                .lines()
-                .chain(stdout.lines())
-                .find_map(cli_error_message)
-                .unwrap_or_else(|| format!("Aurelia CLI exited with {}", output.status));
-            bail!(message);
-        }
-
+        let stdout = self.run_json(&["list"]).await?;
         parse_game_list(&stdout)
+    }
+
+    /// Load the available Steam library folders and their free bytes.
+    pub async fn list_libraries(&self) -> Result<Vec<(String, Option<u64>)>> {
+        let stdout = self.run_json(&["libraries"]).await?;
+        parse_libraries_json(&stdout)
+    }
+
+    /// Estimate download size, disk requirement, and languages via `aurelia install --dry-run`.
+    pub async fn install_dry_run(&self, app_id: u32) -> Result<InstallPreview> {
+        let id = app_id.to_string();
+        let stdout = self.run_json(&["install", &id, "--dry-run"]).await?;
+        parse_install_preview(&stdout)
+    }
+
+    /// Fetch top sellers, specials, or discounted top sellers from the Steam Store.
+    pub async fn fetch_store_deals(&self, scope: &str, count: usize) -> Result<Vec<StoreAppRow>> {
+        let count_arg = count.to_string();
+        let stdout = self
+            .run_json(&["deals", "--scope", scope, "--count", &count_arg])
+            .await?;
+        parse_store_results(&stdout)
+    }
+
+    /// Search the Steam Store by title.
+    pub async fn search_store(&self, term: &str, count: usize) -> Result<Vec<StoreAppRow>> {
+        let count_arg = count.to_string();
+        let stdout = self
+            .run_json(&["search", term, "--count", &count_arg])
+            .await?;
+        parse_store_results(&stdout)
+    }
+
+    /// Fetch active store-wide sales and events.
+    pub async fn fetch_store_events(&self) -> Result<Vec<StoreEventItem>> {
+        let stdout = self.run_json(&["events"]).await?;
+        parse_store_events(&stdout)
+    }
+
+    /// Fetch the signed-in user's Steam wishlist.
+    pub async fn fetch_wishlist(&self) -> Result<WishlistData> {
+        let stdout = self.run_json(&["wishlist", "--count", "50"]).await?;
+        parse_wishlist_json(&stdout)
+    }
+
+    /// Add an app to the signed-in user's wishlist.
+    pub async fn wishlist_add(&self, app_id: u32) -> Result<()> {
+        let id = app_id.to_string();
+        let _ = self.run_json(&["wishlist", "add", &id]).await?;
+        Ok(())
+    }
+
+    /// Remove an app from the signed-in user's wishlist.
+    pub async fn wishlist_remove(&self, app_id: u32) -> Result<()> {
+        let id = app_id.to_string();
+        let _ = self.run_json(&["wishlist", "remove", &id]).await?;
+        Ok(())
+    }
+
+    /// Fetch full Store metadata for one app via `aurelia info <app_id>`.
+    pub async fn fetch_store_app(&self, app_id: u32) -> Result<StoreAppDetail> {
+        let id = app_id.to_string();
+        let stdout = self.run_json(&["info", &id]).await?;
+        parse_store_app_detail(&stdout)
     }
 
     /// Start a supported action and stream its JSON/NDJSON events.
     pub async fn start(&self, action: CliCommand) -> Result<CliProcess> {
-        let mut args = vec!["--json"];
-        let app_id;
+        let mut args: Vec<String> = vec!["--json".into()];
+        let keep_stdin_open = matches!(action, CliCommand::LoginQr);
         match action {
-            CliCommand::LoginQr => args.extend(["login", "--qr"]),
-            CliCommand::Install { app_id: id } => {
-                app_id = id.to_string();
-                args.extend(["install", &app_id]);
+            CliCommand::LoginQr => {
+                args.push("login".into());
+                args.push("--qr".into());
             }
-            CliCommand::Update { app_id: id } => {
-                app_id = id.to_string();
-                args.extend(["update", &app_id]);
+            CliCommand::Install { app_id } => {
+                args.push("install".into());
+                args.push(app_id.to_string());
             }
-            CliCommand::Play { app_id: id } => {
-                app_id = id.to_string();
-                args.extend(["play", &app_id]);
+            CliCommand::InstallTo {
+                app_id,
+                library,
+                language,
+            } => {
+                args.push("install".into());
+                args.push(app_id.to_string());
+                if let Some(lib) = library.filter(|s| !s.trim().is_empty()) {
+                    args.push("--library".into());
+                    args.push(lib);
+                }
+                if let Some(lang) = language.filter(|s| !s.trim().is_empty()) {
+                    args.push("--language".into());
+                    args.push(lang);
+                }
             }
-            CliCommand::StopGame { app_id: id } => {
-                app_id = id.to_string();
-                args.extend(["stop", &app_id]);
+            CliCommand::Update { app_id } => {
+                args.push("update".into());
+                args.push(app_id.to_string());
             }
-            CliCommand::StopInstall { app_id: id } => {
-                app_id = id.to_string();
-                args.extend(["install", "stop", &app_id]);
+            CliCommand::Play { app_id } => {
+                args.push("play".into());
+                args.push(app_id.to_string());
             }
-            CliCommand::PauseInstall { app_id: id } => {
-                app_id = id.to_string();
-                args.extend(["install", "pause", &app_id]);
+            CliCommand::StopGame { app_id } => {
+                args.push("stop".into());
+                args.push(app_id.to_string());
+            }
+            CliCommand::StopInstall { app_id } => {
+                args.push("install".into());
+                args.push("stop".into());
+                args.push(app_id.to_string());
+            }
+            CliCommand::PauseInstall { app_id } => {
+                args.push("install".into());
+                args.push("pause".into());
+                args.push(app_id.to_string());
             }
         }
 
-        let keep_stdin_open = action == CliCommand::LoginQr;
         let mut command = Command::new(&self.executable);
         command
             .args(args)
@@ -207,12 +308,27 @@ impl CliBridge {
 
 /// Parse the `logged_in` state from `aurelia --json login --health`.
 pub fn parse_session_health(raw: &str) -> Result<bool> {
+    Ok(parse_session_info(raw)?.logged_in)
+}
+
+/// Parse session status and account metadata from `aurelia --json login --health`.
+pub fn parse_session_info(raw: &str) -> Result<SessionInfo> {
     let value: serde_json::Value =
         serde_json::from_str(raw).context("invalid session health JSON")?;
-    value
+    let logged_in = value
         .get("logged_in")
         .and_then(serde_json::Value::as_bool)
-        .context("Aurelia CLI returned no logged_in session status")
+        .context("Aurelia CLI returned no logged_in session status")?;
+    let account = value
+        .get("account")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    let steam_id = value.get("steam_id").and_then(serde_json::Value::as_u64);
+    Ok(SessionInfo {
+        logged_in,
+        account,
+        steam_id,
+    })
 }
 
 impl CliProcess {
@@ -258,6 +374,103 @@ pub fn parse_game_list(raw: &str) -> Result<Vec<GameSummary>> {
     }
 
     bail!("Aurelia CLI returned a non-library JSON response")
+}
+
+/// Parse the JSON object returned by `aurelia --json libraries`.
+pub fn parse_libraries_json(raw: &str) -> Result<Vec<(String, Option<u64>)>> {
+    let value: serde_json::Value = serde_json::from_str(raw).context("invalid libraries JSON")?;
+    let Some(entries) = value.get("libraries").and_then(serde_json::Value::as_array) else {
+        if let Some(message) = value
+            .get("error")
+            .and_then(serde_json::Value::as_str)
+            .or_else(|| value.get("message").and_then(serde_json::Value::as_str))
+        {
+            bail!(message.to_string());
+        }
+        return Ok(Vec::new());
+    };
+    Ok(entries
+        .iter()
+        .filter_map(|entry| {
+            let path = entry.get("path")?.as_str()?.to_string();
+            let free = entry.get("free_bytes").and_then(serde_json::Value::as_u64);
+            Some((path, free))
+        })
+        .collect())
+}
+
+/// Parse the JSON object returned by `aurelia --json install <app_id> --dry-run`.
+pub fn parse_install_preview(raw: &str) -> Result<InstallPreview> {
+    let value: serde_json::Value =
+        serde_json::from_str(raw).context("invalid install preview JSON")?;
+    if let Some(message) = value
+        .get("error")
+        .and_then(serde_json::Value::as_str)
+        .or_else(|| value.get("message").and_then(serde_json::Value::as_str))
+    {
+        bail!(message.to_string());
+    }
+    serde_json::from_value(value).context("unexpected install preview JSON shape")
+}
+
+/// Parse the `results` array returned by `aurelia deals --json` and `aurelia search --json`.
+pub fn parse_store_results(raw: &str) -> Result<Vec<StoreAppRow>> {
+    let value: serde_json::Value = serde_json::from_str(raw).context("invalid store JSON")?;
+    if let Some(message) = value
+        .get("error")
+        .and_then(serde_json::Value::as_str)
+        .or_else(|| value.get("message").and_then(serde_json::Value::as_str))
+    {
+        bail!(message.to_string());
+    }
+    let Some(results) = value.get("results").and_then(serde_json::Value::as_array) else {
+        return Ok(Vec::new());
+    };
+    serde_json::from_value(serde_json::Value::Array(results.clone()))
+        .context("unexpected store row JSON shape")
+}
+
+/// Parse the `events` array returned by `aurelia events --json`.
+pub fn parse_store_events(raw: &str) -> Result<Vec<StoreEventItem>> {
+    let value: serde_json::Value = serde_json::from_str(raw).context("invalid events JSON")?;
+    if let Some(message) = value
+        .get("error")
+        .and_then(serde_json::Value::as_str)
+        .or_else(|| value.get("message").and_then(serde_json::Value::as_str))
+    {
+        bail!(message.to_string());
+    }
+    let Some(events) = value.get("events").and_then(serde_json::Value::as_array) else {
+        return Ok(Vec::new());
+    };
+    serde_json::from_value(serde_json::Value::Array(events.clone()))
+        .context("unexpected store event JSON shape")
+}
+
+/// Parse the JSON object returned by `aurelia wishlist --json`.
+pub fn parse_wishlist_json(raw: &str) -> Result<WishlistData> {
+    let value: serde_json::Value = serde_json::from_str(raw).context("invalid wishlist JSON")?;
+    if let Some(message) = value
+        .get("error")
+        .and_then(serde_json::Value::as_str)
+        .or_else(|| value.get("message").and_then(serde_json::Value::as_str))
+    {
+        bail!(message.to_string());
+    }
+    serde_json::from_value(value).context("unexpected wishlist JSON shape")
+}
+
+/// Parse the JSON object returned by `aurelia info <app_id> --json`.
+pub fn parse_store_app_detail(raw: &str) -> Result<StoreAppDetail> {
+    let value: serde_json::Value = serde_json::from_str(raw).context("invalid info JSON")?;
+    if let Some(message) = value
+        .get("error")
+        .and_then(serde_json::Value::as_str)
+        .or_else(|| value.get("message").and_then(serde_json::Value::as_str))
+    {
+        bail!(message.to_string());
+    }
+    serde_json::from_value(value).context("unexpected info JSON shape")
 }
 
 /// Parse one JSON/NDJSON line. Malformed, unrelated, and future events are ignored.
@@ -408,6 +621,13 @@ mod tests {
     fn session_health_reports_logged_in_state() {
         assert!(parse_session_health(r#"{"logged_in":true,"account":"alice"}"#).unwrap());
         assert!(!parse_session_health(r#"{"logged_in":false}"#).unwrap());
+
+        let info = super::parse_session_info(
+            r#"{"logged_in":true,"account":"alice","steam_id":76561198000000000}"#,
+        )
+        .unwrap();
+        assert_eq!(info.account.as_deref(), Some("alice"));
+        assert_eq!(info.steam_id, Some(76561198000000000));
     }
 
     #[test]

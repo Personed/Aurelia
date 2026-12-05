@@ -4,7 +4,12 @@ pub mod cli;
 mod model;
 pub mod views;
 
-pub use model::{GameAssets, GameSummary, cli_binary_for, filter_games};
+pub use model::{
+    GameAssets, GameGroup, GameSummary, InstallDriveOption, InstallPreview, StoreAppDetail,
+    StoreAppRow, StoreDlcItem, StoreEventItem, StorePurchaseOptionItem, StoreTagItem, WishlistData,
+    cli_binary_for, collect_collections, filter_games, filter_games_with_scope, format_bytes_human,
+    group_games_for_sidebar, merge_install_targets, system_disks,
+};
 
 #[cfg(feature = "desktop-gui")]
 mod app;
@@ -25,10 +30,14 @@ pub fn check_render(output: std::path::PathBuf) {
 #[cfg(feature = "desktop-gui")]
 fn launch(render_output: Option<std::path::PathBuf>) {
     let window = dioxus::desktop::WindowBuilder::new()
-        .with_title("Aurelia — Steam Library")
+        .with_title("Aurelia")
+        .with_decorations(false)
         .with_inner_size(dioxus::desktop::LogicalSize::new(1280.0, 800.0))
         .with_min_inner_size(dioxus::desktop::LogicalSize::new(960.0, 620.0));
-    let mut config = dioxus::desktop::Config::new().with_window(window);
+    let mut config = dioxus::desktop::Config::new()
+        .with_window(window)
+        .with_menu(None)
+        .with_background_color((10, 10, 10, 255));
     if let Some(output) = &render_output {
         config = config.with_data_directory(output.join("webview"));
     }
@@ -65,9 +74,13 @@ pub fn smoke_test() -> Result<(), String> {
     for required in [
         "aurelia-gui.css",
         "spacetheme/css/root.css",
+        "spacetheme/css/regular.css",
+        "spacetheme/css/startupLogin.custom.css",
         "spacetheme/css/libraryroot.custom.css",
         "spacetheme/css/steam/titlebar.css",
         "spacetheme/css/plugins/hltb.css",
+        "spacetheme/icons/logo.svg",
+        "spacetheme/icons/play.svg",
     ] {
         let path = asset_root.join(required);
         let stylesheet = std::fs::read_to_string(&path)
@@ -83,10 +96,14 @@ pub fn smoke_test() -> Result<(), String> {
         }
     }
 
-    validate_css_imports(
-        &asset_root.join("spacetheme/css/libraryroot.custom.css"),
-        &mut std::collections::HashSet::new(),
-    )?;
+    let mut visited = std::collections::HashSet::new();
+    for entry in [
+        "spacetheme/css/regular.css",
+        "spacetheme/css/startupLogin.custom.css",
+        "spacetheme/css/libraryroot.custom.css",
+    ] {
+        validate_css_imports(&asset_root.join(entry), &mut visited)?;
+    }
 
     Ok(())
 }

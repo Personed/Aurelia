@@ -365,6 +365,12 @@ fn store_row_json(a: &StoreAppInfo) -> serde_json::Value {
         "platforms": a.platforms,
         "reviews": a.review_summary,
         "country": a.country,
+        "assets": {
+            "header": a.assets.header,
+            "capsule": a.assets.capsule,
+            "hero": a.assets.hero,
+            "logo": a.assets.logo,
+        },
     })
 }
 
