@@ -500,7 +500,11 @@ fn launch_selection_follows_the_installed_depots() {
             fully_installed: true,
             ..Default::default()
         };
-        SteamClient::write_appmanifest(&steamapps.join("appmanifest_70.acf"), spec).unwrap();
+        std::fs::write(
+            steamapps.join("appmanifest_70.acf"),
+            manifests::render_appmanifest(None, spec),
+        )
+        .unwrap();
         let app = LibraryGame {
             app_id: 70,
             name: "Half-Life".to_string(),
@@ -631,4 +635,35 @@ fn pinned_build_follows_the_manifest_over_leftovers() {
         crate::core::error::classify(&err).kind,
         crate::core::error::ErrorKind::BuildNotInstalled
     );
+}
+
+#[test]
+fn url_entry_counts_as_installed_and_is_selected() {
+    let tmp = tempfile::tempdir().unwrap();
+    let url = "steam2ea://launchgame/1328670?platform=steam&theme=met";
+    let app = LibraryGame {
+        app_id: 1328670,
+        name: "Mass Effect Legendary Edition".to_string(),
+        install_path: Some(tmp.path().to_string_lossy().into_owned()),
+        is_installed: true,
+        playtime_forever_minutes: None,
+        active_branch: "public".to_string(),
+        update_available: false,
+        steam_config_mismatch: false,
+        update_queued: false,
+        local_manifest_ids: HashMap::new(),
+        is_owned: true,
+        is_family_shared: false,
+        online_required: None,
+        platform: Some("windows".to_string()),
+        from_windows_steam: false,
+        size_on_disk: None,
+    };
+    assert!(launch::launch_executable_installed(&app, url));
+
+    let options = vec![launch_option("0", url, LaunchTarget::WindowsProton)];
+    let windows = Some(DepotPlatform::Windows);
+    let picked = launch::select_launch_entry(&options, &app, windows, true, false).unwrap();
+    assert_eq!(picked.executable, url);
+    assert_eq!(picked.target, LaunchTarget::WindowsProton);
 }

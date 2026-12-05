@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail};
 use walkdir::WalkDir;
 
 use super::{LinkMode, LinkTarget, Transfer, link_target, transfer_dir};
+use crate::core::error::{ErrorKind, TypedError};
 use crate::core::paths::{compat_data_dir, prefix_library_root};
 
 /// Inputs for [`plan_move`].
@@ -111,23 +112,6 @@ fn count_links(dir: &Path) -> (usize, usize) {
     counts
 }
 
-/// False only when certainly different.
-fn maybe_same_volume(a: &Path, b: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        match (std::fs::metadata(a), std::fs::metadata(b)) {
-            (Ok(a), Ok(b)) => a.dev() == b.dev(),
-            _ => true,
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (a, b);
-        true
-    }
-}
-
 /// Check a move; changes nothing.
 pub fn plan_move(
     req: &MoveRequest<'_>,
@@ -168,12 +152,17 @@ pub fn plan_move(
     let dest_manifest = dest_steamapps.join(format!("appmanifest_{appid}.acf"));
     let duplicate = dest_manifest.exists();
     if duplicate && req.unify.is_none() {
-        bail!(
-            "app {appid} is already installed in {}. Re-run with --unify to keep that \
-             copy and delete the one in {}, or --unify=source to replace it with this one",
-            dest_library.display(),
-            src_library.display()
-        );
+        // Typed, so drivers needn't match text.
+        return Err(TypedError::new(
+            ErrorKind::AlreadyInstalled,
+            format!(
+                "app {appid} is already installed in {}. Re-run with --unify to keep that \
+                 copy and delete the one in {}, or --unify=source to replace it with this one",
+                dest_library.display(),
+                src_library.display()
+            ),
+        )
+        .into());
     }
     let keep_dest = duplicate && req.unify == Some(Unify::Destination);
     let mut unify_notes = Vec::new();
@@ -366,7 +355,7 @@ pub fn plan_move(
             .ancestors()
             .find(|p| p.exists())
             .unwrap_or(&step.dst);
-        if maybe_same_volume(&step.src, volume) {
+        if crate::core::fsutil::same_volume(&step.src, volume) != Some(false) {
             continue;
         }
         if let Some(free) = crate::core::fsutil::available_space(volume)

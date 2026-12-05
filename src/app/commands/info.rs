@@ -21,61 +21,59 @@ pub(crate) async fn cmd_set_dlc(
     restart_steam: bool,
     json: bool,
 ) -> Result<()> {
-    let client = restored_client().await?;
+    let client = restored_client().await?.with_steam_restart(restart_steam);
     let verb = if enable { "enable" } else { "disable" };
 
-    // Steam flushes its in-memory app state on exit, so the edit must happen while
-    // Steam is stopped to survive. With --restart-steam: stop → edit → start.
-    // Several DLC share that one restart.
-    let manage_steam = steam_guard_stop_optional(restart_steam, json)?;
-
-    let bases = with_steam_stopped(manage_steam, json, async {
-        let mut bases = Vec::with_capacity(app_ids.len());
-        let mut failed = Vec::new();
-        for &app_id in app_ids {
-            match client.set_dlc_enabled(app_id, enable).await {
-                Ok(base) => bases.push((app_id, base)),
-                Err(error) => failed.push(format!("{app_id}: {error:#}")),
-            }
+    // Held across every DLC, so Steam, if one stops it, restarts once at the end.
+    let batch = client.lease_steam_files(&[]).await?;
+    let mut bases = Vec::with_capacity(app_ids.len());
+    let mut failed = Vec::new();
+    for &app_id in app_ids {
+        match client.dlc_base_manifest(app_id).await {
+            Ok((base, manifest)) => bases.push((app_id, base, manifest)),
+            Err(error) => failed.push(format!("{app_id}: {error:#}")),
         }
-        if !failed.is_empty() {
-            bail!("failed to {verb} DLC {}", failed.join("; "));
+    }
+    // Leased together, so play can't start Steam between two edits.
+    let manifests: Vec<_> = bases
+        .iter()
+        .map(|(.., manifest)| manifest.as_path())
+        .collect();
+    let lease = client.lease_steam_files(&manifests).await?;
+    for (app_id, _, manifest) in &bases {
+        if let Err(error) = SteamClient::set_dlc_enabled(&lease, manifest, *app_id, enable) {
+            failed.push(format!("{app_id}: {error:#}"));
         }
-        Ok(bases)
-    })
-    .await?;
-    let steam_restarted = manage_steam;
+    }
+    drop(lease);
+    drop(batch);
+    let steam_restarted = client.steam_restarted()?;
+    if !failed.is_empty() {
+        bail!("failed to {verb} DLC {}", failed.join("; "));
+    }
 
     let action = if enable { "enabled" } else { "disabled" };
-    let restart_required = !manage_steam && SteamClient::steam_is_running();
-
     if json {
         // First id keeps the old shape.
-        let (first, first_base) = bases.first().copied().unzip();
+        let (first, first_base) = bases.first().map(|&(id, base, _)| (id, base)).unzip();
         print_json(&serde_json::json!({
             "app_id": first,
             "base_app_id": first_base,
-            "app_ids": bases.iter().map(|(id, _)| id).collect::<Vec<_>>(),
+            "app_ids": bases.iter().map(|(id, ..)| id).collect::<Vec<_>>(),
             "status": action,
             "steam_restarted": steam_restarted,
-            "steam_restart_required": restart_required,
+            "steam_restart_required": false,
         }));
         return Ok(());
     }
 
-    for (app_id, base) in &bases {
+    for (app_id, base, _) in &bases {
         cli_println!("DLC {app_id} {action} for base game {base}.");
     }
     if enable {
         cli_println!(
             "(Toggles the flag only — run `aurelia install <dlc>` if the content isn't downloaded.)"
         );
-    }
-    if restart_required {
-        cli_eprintln!(
-            "Note: Steam is running and reads DLC state only at startup, so this won't apply"
-        );
-        cli_eprintln!("      until you restart Steam (or re-run with --restart-steam).");
     }
     Ok(())
 }
@@ -100,12 +98,18 @@ pub(crate) async fn cmd_branches(app_id: u32, json: bool) -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn cmd_set_branch(app_id: u32, branch: String, json: bool) -> Result<()> {
-    let client = authed_client().await?;
+pub(crate) async fn cmd_set_branch(
+    app_id: u32,
+    branch: String,
+    restart_steam: bool,
+    json: bool,
+) -> Result<()> {
+    let client = authed_client().await?.with_steam_restart(restart_steam);
     client
         .update_app_branch(app_id, &branch)
         .await
         .with_context(|| format!("failed to switch app {app_id} to branch {branch}"))?;
+    client.steam_restarted()?;
     if json {
         print_json(&serde_json::json!({ "app_id": app_id, "branch": branch, "status": "set" }));
     } else {
