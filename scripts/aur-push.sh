@@ -3,7 +3,7 @@
 #
 # Usage: scripts/aur-push.sh [-n|--dry-run] [-p PKG] [VERSION]
 #   VERSION  defaults to latest GitHub release
-#   -n       update files, show diff, no push
+#   -n       show the proposed diff without pushing
 #   -p PKG   only this package (repeatable)
 #            default: aurelia aurelia-bin
 #
@@ -57,26 +57,24 @@ export SRCDEST
 trap 'rm -rf "$SRCDEST"' EXIT
 
 update_package() (
-    local pkg=$1 dir="$WORKDIR/$1" current srcinfo status
+    local pkg=$1 dir="$WORKDIR/$1" worktree current srcinfo
     echo
     echo "==> $pkg"
 
-    # Refresh without clobbering local commits
     if [ -d "$dir/.git" ]; then
         git -C "$dir" fetch -q origin master || return 1
-        status=$(git -C "$dir" status --porcelain) || return 1
-        [ -z "$status" ] \
-            || { echo "dirty checkout: $dir" >&2; return 1; }
-        git -C "$dir" merge -q --ff-only origin/master \
-            || { echo "diverged from AUR: $dir" >&2; return 1; }
-        git -C "$dir" merge-base --is-ancestor HEAD origin/master \
-            || { echo "unpushed commits: $dir" >&2; return 1; }
     else
         # errexit is off here (caller uses `||`), so fail explicitly
         git clone -q "$AUR_HOST/$pkg.git" "$dir" \
             || { echo "clone failed: $AUR_HOST/$pkg.git" >&2; return 1; }
     fi
-    cd "$dir" || return 1
+    dir=$(cd "$dir" && pwd -P) || return 1
+
+    # Build on the remote branch without advancing or using the cached checkout.
+    worktree=$(mktemp -d "$SRCDEST/publish.XXXXXX") || return 1
+    git -C "$dir" worktree add -q --detach "$worktree" origin/master || return 1
+    trap 'git -C "$dir" worktree remove --force "$worktree"' EXIT
+    cd "$worktree" || return 1
 
     current=$(sed -n 's/^pkgver=//p' PKGBUILD) || return 1
     if [ "$current" = "$VERSION" ]; then
