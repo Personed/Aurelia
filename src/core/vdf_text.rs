@@ -33,8 +33,10 @@ pub(crate) fn vdf_tokens(raw: &str) -> Vec<Tok<'_>> {
                     }
                     i += 1;
                 }
-                let end = i.min(bytes.len());
-                out.push(Tok::Str(start, raw.get(start + 1..end).unwrap_or("")));
+                if i >= bytes.len() {
+                    break;
+                }
+                out.push(Tok::Str(start, &raw[start + 1..i]));
             }
             b'{' => out.push(Tok::Open(i)),
             b'}' => out.push(Tok::Close(i)),
@@ -58,5 +60,16 @@ mod tests {
             [Tok::Str(offset, "name//part"), Tok::Open(open), Tok::Close(close)]
                 if *offset == start && *open == start + 13 && *close == start + 14
         ));
+    }
+
+    #[test]
+    fn ignores_an_unterminated_string_at_the_end() {
+        for suffix in ["\"unfinished", "\"unfinished\\"] {
+            let source = format!("\"complete\" {suffix}");
+            assert!(matches!(
+                vdf_tokens(&source).as_slice(),
+                [Tok::Str(0, "complete")]
+            ));
+        }
     }
 }
