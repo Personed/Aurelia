@@ -30,10 +30,11 @@ pub fn wait_until(
         if done() {
             return true;
         }
-        if start.elapsed() >= timeout {
+        let remaining = timeout.saturating_sub(start.elapsed());
+        if remaining.is_zero() {
             return false;
         }
-        std::thread::sleep(interval);
+        std::thread::sleep(interval.min(remaining));
     }
 }
 
