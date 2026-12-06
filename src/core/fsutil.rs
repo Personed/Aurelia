@@ -22,6 +22,37 @@ pub fn same_volume(a: &Path, b: &Path) -> Option<bool> {
 }
 
 /// Free bytes on `path`'s filesystem.
+#[cfg(target_os = "linux")]
+pub fn available_space(path: &Path) -> Option<u64> {
+    use std::ffi::CString;
+    use std::io::ErrorKind;
+    use std::mem::MaybeUninit;
+    use std::os::unix::ffi::OsStrExt;
+
+    let path = std::path::absolute(path).ok()?;
+    for ancestor in path.ancestors() {
+        let name = CString::new(ancestor.as_os_str().as_bytes()).ok()?;
+        let mut stat = MaybeUninit::<libc::statvfs>::uninit();
+        // SAFETY: The NUL-terminated path and writable output live through the call.
+        if unsafe { libc::statvfs(name.as_ptr(), stat.as_mut_ptr()) } == 0 {
+            // SAFETY: A successful call initializes the output structure.
+            let stat = unsafe { stat.assume_init() };
+            let free = u128::from(stat.f_bavail) * u128::from(stat.f_frsize);
+            return Some(u64::try_from(free).unwrap_or(u64::MAX));
+        }
+        // A missing destination can be created on its parent's filesystem.
+        // A dangling symlink cannot, so avoid reporting the link's own volume.
+        if std::io::Error::last_os_error().kind() != ErrorKind::NotFound
+            || ancestor.symlink_metadata().is_ok()
+        {
+            return None;
+        }
+    }
+    None
+}
+
+/// Free bytes on `path`'s filesystem.
+#[cfg(not(target_os = "linux"))]
 pub fn available_space(path: &Path) -> Option<u64> {
     let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
     disks
