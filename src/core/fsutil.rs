@@ -53,12 +53,19 @@ pub fn supports_symlinks(dir: &Path) -> bool {
 /// Try creating a symlink in `dir`.
 #[cfg(unix)]
 fn probe_symlinks(dir: &Path) -> bool {
-    let probe = dir.join(format!(".aurelia-symlink-probe-{}", std::process::id()));
-    let _ = std::fs::remove_file(&probe);
-    let result = std::os::unix::fs::symlink("probe-target", &probe);
-    let _ = std::fs::remove_file(&probe);
-    match result {
-        Ok(()) => true,
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_PROBE: AtomicU64 = AtomicU64::new(0);
+    let sequence = NEXT_PROBE.fetch_add(1, Ordering::Relaxed);
+    let probe = dir.join(format!(
+        ".aurelia-symlink-probe-{}-{sequence}",
+        std::process::id()
+    ));
+    match std::os::unix::fs::symlink("probe-target", &probe) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
         // exFAT/FAT answer EPERM; others unknown.
         Err(e) => !matches!(
             e.raw_os_error(),
