@@ -69,6 +69,8 @@ update_package() (
             || { echo "dirty checkout: $dir" >&2; return 1; }
         git -C "$dir" merge -q --ff-only origin/master \
             || { echo "diverged from AUR: $dir" >&2; return 1; }
+        git -C "$dir" merge-base --is-ancestor HEAD origin/master \
+            || { echo "unpushed commits: $dir" >&2; return 1; }
     else
         # errexit is off here (caller uses `||`), so fail explicitly
         git clone -q "$AUR_HOST/$pkg.git" "$dir" \
