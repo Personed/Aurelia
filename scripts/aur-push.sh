@@ -3,7 +3,7 @@
 #
 # Usage: scripts/aur-push.sh [-n|--dry-run] [-p PKG] [VERSION]
 #   VERSION  defaults to latest GitHub release
-#   -n       update files, show diff, no push
+#   -n       show the proposed diff without pushing
 #   -p PKG   only this package (repeatable)
 #            default: aurelia aurelia-bin
 #
@@ -56,50 +56,52 @@ SRCDEST=$(mktemp -d)
 export SRCDEST
 trap 'rm -rf "$SRCDEST"' EXIT
 
-update_package() {
-    local pkg=$1 dir="$WORKDIR/$1" current
+update_package() (
+    local pkg=$1 dir="$WORKDIR/$1" worktree current srcinfo
     echo
     echo "==> $pkg"
 
-    # Refresh without clobbering local commits
     if [ -d "$dir/.git" ]; then
-        git -C "$dir" fetch -q origin master
-        [ -z "$(git -C "$dir" status --porcelain)" ] \
-            || die "dirty checkout: $dir"
-        git -C "$dir" merge -q --ff-only origin/master \
-            || die "diverged from AUR: $dir"
+        git -C "$dir" fetch -q origin master || return 1
     else
         # errexit is off here (caller uses `||`), so fail explicitly
         git clone -q "$AUR_HOST/$pkg.git" "$dir" \
             || { echo "clone failed: $AUR_HOST/$pkg.git" >&2; return 1; }
     fi
-    cd "$dir" || return 1
+    dir=$(CDPATH= cd -- "$dir" && pwd -P) || return 1
 
-    current=$(sed -n 's/^pkgver=//p' PKGBUILD)
+    # Build on the remote branch without advancing or using the cached checkout.
+    worktree=$(mktemp -d "$SRCDEST/publish.XXXXXX") || return 1
+    git -C "$dir" worktree add -q --detach "$worktree" origin/master || return 1
+    trap 'git -C "$dir" worktree remove --force "$worktree"' EXIT
+    cd "$worktree" || return 1
+
+    current=$(sed -n 's/^pkgver=//p' PKGBUILD) || return 1
     if [ "$current" = "$VERSION" ]; then
         echo "already at $VERSION, nothing to do"
         return 0
     fi
     echo "at $current, updating"
 
-    sed -i -e "s/^pkgver=.*/pkgver=$VERSION/" -e "s/^pkgrel=.*/pkgrel=1/" PKGBUILD
+    sed -i -e "s/^pkgver=.*/pkgver=$VERSION/" -e "s/^pkgrel=.*/pkgrel=1/" PKGBUILD || return 1
     updpkgsums || { echo "checksum update failed (release assets missing?)" >&2; return 1; }
-    makepkg --printsrcinfo > .SRCINFO
+    srcinfo=$(makepkg --printsrcinfo) || return 1
+    printf '%s\n' "$srcinfo" > .SRCINFO || return 1
 
-    git add PKGBUILD .SRCINFO
-    git --no-pager diff --cached --stat
+    git add PKGBUILD .SRCINFO || return 1
+    git --no-pager diff --cached --stat || return 1
 
     if [ "$DRY_RUN" = 1 ]; then
         echo
-        git --no-pager diff --cached
+        git --no-pager diff --cached || return 1
         echo "dry run: not committing or pushing"
         return 0
     fi
 
-    git commit -q -m "Update to $VERSION"
-    git push -q origin HEAD:master
+    git commit -q -m "Update to $VERSION" || return 1
+    git push -q origin HEAD:master || return 1
     echo "pushed $pkg $VERSION-1"
-}
+)
 
 failed=()
 for pkg in "${PACKAGES[@]}"; do
