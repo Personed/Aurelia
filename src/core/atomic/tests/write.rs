@@ -25,16 +25,17 @@ fn failed_rename_keeps_old_file_and_cleans_up() {
 }
 
 #[test]
-fn preexisting_temp_file_is_preserved() {
+fn retries_a_preexisting_temp_path_without_overwriting_it() {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("config.json");
     let temp = temp_path(&target);
     std::fs::write(&target, b"original config").unwrap();
     std::fs::write(&temp, b"existing temp file").unwrap();
 
-    assert!(write_via_temp(&target, &temp, b"replacement", false).is_err());
-    assert_eq!(std::fs::read(&target).unwrap(), b"original config");
+    write_via_temp(&target, temp.clone(), b"replacement", false).unwrap();
+    assert_eq!(std::fs::read(&target).unwrap(), b"replacement");
     assert_eq!(std::fs::read(&temp).unwrap(), b"existing temp file");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
 }
 
 #[cfg(unix)]
