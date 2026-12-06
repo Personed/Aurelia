@@ -45,3 +45,11 @@ fn times_out() {
     assert!(!ok);
     assert!(polls >= 2);
 }
+
+#[test]
+fn polling_interval_cannot_extend_the_timeout() {
+    let start = std::time::Instant::now();
+    let ok = wait_until(|| false, Duration::from_millis(20), Duration::from_secs(2));
+    assert!(!ok);
+    assert!(start.elapsed() < Duration::from_secs(1));
+}
