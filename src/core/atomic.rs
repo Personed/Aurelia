@@ -40,14 +40,24 @@ fn write_with_mode(path: &Path, bytes: &[u8], private: bool) -> Result<()> {
             .with_context(|| format!("failed creating {}", parent.display()))?;
     }
     let tmp = temp_path(path);
-    let result = write_temp(&tmp, bytes, private).and_then(|()| {
+    write_via_temp(path, &tmp, bytes, private)
+}
+
+fn write_via_temp(path: &Path, tmp: &Path, bytes: &[u8], private: bool) -> Result<()> {
+    let mut file = open_temp(tmp, private)?;
+    let written = file
+        .write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .with_context(|| format!("failed writing {}", tmp.display()));
+    drop(file);
+    let result = written.and_then(|()| {
         if !private {
-            keep_metadata(path, &tmp);
+            keep_metadata(path, tmp);
         }
-        std::fs::rename(&tmp, path).with_context(|| format!("failed replacing {}", path.display()))
+        std::fs::rename(tmp, path).with_context(|| format!("failed replacing {}", path.display()))
     });
     if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
+        let _ = std::fs::remove_file(tmp);
     }
     result
 }
@@ -66,7 +76,7 @@ fn keep_metadata(path: &Path, tmp: &Path) {
 #[cfg(not(unix))]
 fn keep_metadata(_path: &Path, _tmp: &Path) {}
 
-fn write_temp(tmp: &Path, bytes: &[u8], private: bool) -> Result<()> {
+fn open_temp(tmp: &Path, private: bool) -> Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -76,12 +86,9 @@ fn write_temp(tmp: &Path, bytes: &[u8], private: bool) -> Result<()> {
     }
     #[cfg(not(unix))]
     let _ = private;
-    let mut file = options
+    options
         .open(tmp)
-        .with_context(|| format!("failed creating {}", tmp.display()))?;
-    file.write_all(bytes)
-        .and_then(|()| file.sync_all())
-        .with_context(|| format!("failed writing {}", tmp.display()))
+        .with_context(|| format!("failed creating {}", tmp.display()))
 }
 
 #[cfg(test)]
