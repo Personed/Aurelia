@@ -68,7 +68,7 @@ update_package() (
         git clone -q "$AUR_HOST/$pkg.git" "$dir" \
             || { echo "clone failed: $AUR_HOST/$pkg.git" >&2; return 1; }
     fi
-    dir=$(cd "$dir" && pwd -P) || return 1
+    dir=$(CDPATH= cd -- "$dir" && pwd -P) || return 1
 
     # Build on the remote branch without advancing or using the cached checkout.
     worktree=$(mktemp -d "$SRCDEST/publish.XXXXXX") || return 1
