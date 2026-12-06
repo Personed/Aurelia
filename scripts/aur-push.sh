@@ -56,7 +56,7 @@ SRCDEST=$(mktemp -d)
 export SRCDEST
 trap 'rm -rf "$SRCDEST"' EXIT
 
-update_package() {
+update_package() (
     local pkg=$1 dir="$WORKDIR/$1" current srcinfo status
     echo
     echo "==> $pkg"
@@ -66,9 +66,9 @@ update_package() {
         git -C "$dir" fetch -q origin master || return 1
         status=$(git -C "$dir" status --porcelain) || return 1
         [ -z "$status" ] \
-            || die "dirty checkout: $dir"
+            || { echo "dirty checkout: $dir" >&2; return 1; }
         git -C "$dir" merge -q --ff-only origin/master \
-            || die "diverged from AUR: $dir"
+            || { echo "diverged from AUR: $dir" >&2; return 1; }
     else
         # errexit is off here (caller uses `||`), so fail explicitly
         git clone -q "$AUR_HOST/$pkg.git" "$dir" \
@@ -101,7 +101,7 @@ update_package() {
     git commit -q -m "Update to $VERSION" || return 1
     git push -q origin HEAD:master || return 1
     echo "pushed $pkg $VERSION-1"
-}
+)
 
 failed=()
 for pkg in "${PACKAGES[@]}"; do
