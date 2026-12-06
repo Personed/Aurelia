@@ -18,6 +18,11 @@ pub(crate) fn vdf_tokens(raw: &str) -> Vec<Tok<'_>> {
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
+            b'/' if bytes.get(i + 1) == Some(&b'/') => {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
             b'"' => {
                 let start = i;
                 i += 1;
@@ -38,4 +43,20 @@ pub(crate) fn vdf_tokens(raw: &str) -> Vec<Tok<'_>> {
         i += 1;
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Tok, vdf_tokens};
+
+    #[test]
+    fn ignores_comment_tokens_without_altering_quoted_slashes() {
+        let source = "// \"ignored\" {\r\n\"name//part\" {} // }";
+        let start = source.find("\"name").expect("quoted key");
+        assert!(matches!(
+            vdf_tokens(source).as_slice(),
+            [Tok::Str(offset, "name//part"), Tok::Open(open), Tok::Close(close)]
+                if *offset == start && *open == start + 13 && *close == start + 14
+        ));
+    }
 }
