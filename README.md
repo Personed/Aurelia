@@ -1,109 +1,33 @@
-<img src="assets/aurelia_logo_v6.svg" alt="Aurelia, the command-line Steam client and launcher written in Rust" title="Aurelia" align="left" height="80" />
+<img src="assets/aurelia_logo_v6.svg" alt="Aurelia logo" align="right" width="80" />
 
-# Aurelia: a command-line Steam client and launcher for Linux, macOS and Windows
+# Aurelia
 
-**A fast, lightweight, headless Steam launcher and library manager written in Rust. Install, update and play your Steam games entirely from the terminal.**
+**Manage and launch your Steam library from the terminal.** Aurelia is a headless Rust client for Linux, macOS, and Windows. Use it over SSH for library and download tasks, or run it locally to launch a game.
 
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
-[![Built with Rust](https://img.shields.io/badge/built%20with-Rust-orange.svg)](https://www.rust-lang.org/)
-[![Status: Beta](https://img.shields.io/badge/status-beta-yellow.svg)](https://github.com/Drackrath/Aurelia/wiki/Features)
-[![AUR](https://img.shields.io/badge/AUR-aurelia-1793d1.svg)](https://aur.archlinux.org/packages/aurelia)
-[![crates.io](https://img.shields.io/crates/v/aurelia-steam.svg)](https://crates.io/crates/aurelia-steam)
+[Install](#install) · [Build this fork](#build-from-source) · [Commands](#usage) · [Configuration](#configuration)
 
-<br clear="left" />
-
-[![Discord](https://img.shields.io/badge/Discord-Join%20us-5865F2?logo=discord&logoColor=white)](https://discord.gg/V93CUXvka) [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/drackrath)
+> [!NOTE]
+> This is the [Personed fork](https://github.com/Personed/Aurelia). [Drackrath/Aurelia](https://github.com/Drackrath/Aurelia) publishes the packages and prebuilt binaries listed here. Build from this checkout to try the fork's source.
 
 > [!WARNING]
-> **Disclaimer: read before use.**
-> Aurelia is an **independent, unofficial project** and is **not affiliated with, authorized, sponsored, or endorsed by Valve or Steam** in any way. "Steam" and "Valve" are trademarks of Valve Corporation.
->
-> - **It modifies Steam's files directly.** Doing so may corrupt or damage your Steam installation, potentially forcing a full reinstallation. Back up your data first.
-> - **No warranty for games launched outside the official Steam launcher.** Titles started through Aurelia bypass the normal Steam client and may not behave as expected.
->
-> Use Aurelia entirely **at your own risk**. The authors accept no liability for damage to your Steam installation, lost data, or banned or suspended accounts.
+> Aurelia is an independent, unofficial client. Steam and Valve are trademarks of Valve Corporation. Aurelia can modify Steam files directly. Back up your installation before use, and check each game's compatibility and online-play requirements before launching it.
 
-Aurelia is a pure command-line Steam launcher and library manager. No CEF, no WebViews,
-no GUI. It talks to Steam's real network protocols through
-[`steam-vent`](https://codeberg.org/steam-vent/steam-vent), so you can log in, manage your
-library, install and update games, sync Steam Cloud saves, manage Steam Workshop content,
-see your friends and chat with them, and launch titles (natively, through Proton or Wine on
-Linux, or through an in-Wine Steam client on macOS) entirely from a terminal or a script.
+## First run
 
-Because it never needs a desktop session, it runs where the official Steam client can't:
-over SSH, on a headless Linux server, in a container, on a low-memory box, or as one step
-inside a shell script. Every command speaks `--json`, so it is equally at home as a backend
-for another launcher.
+After [installation](#install), sign in and inspect your library:
 
-It is the modern successor to **OpenSteamClient**, rebuilt in Rust for a smaller footprint,
-memory safety, and a scriptable, headless-friendly workflow. It is also a full-fledged
-alternative to **SteamCMD**, one that can *launch* the games it installs.
-
-```bash
+```sh
 aurelia login
 aurelia list --installed
-aurelia install 1245620
-aurelia play 1245620
+aurelia list --help
 ```
 
----
-
-## Contents
-
-- [Why Aurelia?](#why-aurelia)
-- [How it compares](#how-it-compares)
-- [Install](#install)
-- [Build from source](#build-from-source)
-- [Published crates](#published-crates)
-- [Usage](#usage)
-- [Configuration](#configuration)
-- [Documentation](#documentation)
-- [FAQ](#faq)
-- [Contributing](#contributing)
-- [Acknowledgments](#acknowledgments)
-- [License](#license)
-
----
-
-## Why Aurelia?
-
-- **No web technology.** No Electron, CEF, or embedded browser. Idle memory stays under
-  ~50 MB instead of the official Steam app's hundreds.
-- **Fast and scriptable.** A pure Rust CLI: instant startup, easy to automate, and every
-  command speaks `--json` for machine-readable output.
-- **Linux first, macOS and Windows too.** 64-bit clean, with first-class Proton and Wine
-  management on Linux. On macOS it launches native Mac builds directly and Windows builds
-  through the in-Wine Steam client. No X11 or Wayland session required for library and
-  download work, so it works over SSH and on headless servers.
-- **Deep Steam integration.** PICS metadata, the content CDN, Steam Cloud, app ownership
-  tickets, depot browsing, DLC management, and Steam Workshop, all built on open, documented
-  protocols.
-- **Open source.** GPL-3.0-or-later licensed, with no dependency on opaque 32-bit legacy Steam binaries.
-
-### How it compares
-
-| Feature | Official Steam | OpenSteamClient | SteamCMD | **Aurelia** |
-|---|---|---|---|---|
-| **Architecture** | Electron + C++ | C++ with Qt | C++ (proprietary) | Pure Rust |
-| **Idle RAM** | ~400-800 MB | ~100-200 MB | ~50 MB (per run) | < 50 MB |
-| **Interface** | Desktop GUI | Desktop GUI | CLI (scriptable) | CLI (scriptable) |
-| **Scope** | Everything | Library + launch | Install, update, Workshop | Library, install, launch, Cloud, Workshop, DLC, friends, chat |
-| **Download engine** | CDN + P2P LAN | Standard CDN | Standard CDN | Multi-threaded CDN |
-| **Authentication** | Full | Core | Full (+ anonymous) | Full (tokens, mobile app, Guard) |
-| **Steam integration** | Native | Partial | Content only | Deep (PICS, CDN, Cloud, tickets) |
-| **Platforms** | Windows, Linux, macOS | Windows, Linux | Windows, Linux, macOS | Linux (first), Windows, macOS |
-| **Open source** | No | Yes | No | Yes (GPL-3.0-or-later) |
-
-**vs. SteamCMD.** [SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD) is Valve's
-official command-line tool and the closest analog to Aurelia, but it is **content-only**: it
-downloads and updates app and Workshop files (often anonymously, for dedicated servers) and
-little else. Aurelia is a full launcher and library manager. On top of installing and
-updating, it lists and searches your library, **launches** games (natively or via
-Proton or Wine), syncs Steam Cloud saves, manages DLC and Workshop subscriptions, reads
-achievements, and does friends & chat, with every command scriptable via `--json`. SteamCMD is
-proprietary and ships only as a prebuilt binary. Aurelia is open source (GPL-3.0-or-later).
-
----
+| Task | Where to start |
+| --- | --- |
+| Install or launch a title | See [Usage](#usage) for downloads, launch options, Proton and Wine. |
+| Script Steam library tasks | Use `--json` with the commands in [Usage](#usage). |
+| Manage saves and add-ons | See the [feature guide](https://github.com/Drackrath/Aurelia/wiki/Features) for Steam Cloud, Workshop and DLC. |
+| Know what works on your system | See the [FAQ](#faq) for operating systems, headless use and compatibility. |
 
 ## Install
 
@@ -171,7 +95,7 @@ cosign verify-blob SHA256SUMS \
 
 ### Prerequisites
 
-You'll need a [Rust toolchain](https://rustup.rs/) (edition 2024).
+Install [Rust via rustup](https://rustup.rs/) to use the version pinned in [rust-toolchain.toml](rust-toolchain.toml).
 
 On Linux, install the system dependencies first (Ubuntu 24.04 example):
 
@@ -188,9 +112,9 @@ Windows and macOS need only the Rust toolchain.
 ### Build
 
 ```bash
-git clone https://github.com/Drackrath/Aurelia.git
+git clone https://github.com/Personed/Aurelia.git
 cd Aurelia
-cargo build --release
+cargo build --locked --release
 ```
 
 The binary is produced at `target/release/aurelia` (`aurelia.exe` on Windows).
