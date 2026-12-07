@@ -1,12 +1,13 @@
 //! Crash-safe file replacement.
 
 use anyhow::{Context, Result};
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Per-process temp file counter.
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+const MAX_TEMP_RETRIES: usize = 8;
 
 /// Replace `path` via temp-and-rename.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -39,12 +40,24 @@ fn write_with_mode(path: &Path, bytes: &[u8], private: bool) -> Result<()> {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("failed creating {}", parent.display()))?;
     }
-    let tmp = temp_path(path);
-    write_via_temp(path, &tmp, bytes, private)
+    write_via_temp(path, temp_path(path), bytes, private)
 }
 
-fn write_via_temp(path: &Path, tmp: &Path, bytes: &[u8], private: bool) -> Result<()> {
-    let mut file = open_temp(tmp, private)?;
+fn write_via_temp(path: &Path, mut tmp: PathBuf, bytes: &[u8], private: bool) -> Result<()> {
+    let mut retries = 0;
+    let mut file = loop {
+        match open_temp(&tmp, private) {
+            Err(error)
+                if error.kind() == io::ErrorKind::AlreadyExists && retries < MAX_TEMP_RETRIES =>
+            {
+                retries += 1;
+                tmp = temp_path(path);
+            }
+            result => {
+                break result.with_context(|| format!("failed creating {}", tmp.display()))?;
+            }
+        }
+    };
     let written = file
         .write_all(bytes)
         .and_then(|()| file.sync_all())
@@ -52,9 +65,9 @@ fn write_via_temp(path: &Path, tmp: &Path, bytes: &[u8], private: bool) -> Resul
     drop(file);
     let result = written.and_then(|()| {
         if !private {
-            keep_metadata(path, tmp);
+            keep_metadata(path, &tmp);
         }
-        std::fs::rename(tmp, path).with_context(|| format!("failed replacing {}", path.display()))
+        std::fs::rename(&tmp, path).with_context(|| format!("failed replacing {}", path.display()))
     });
     if result.is_err() {
         let _ = std::fs::remove_file(tmp);
@@ -76,7 +89,7 @@ fn keep_metadata(path: &Path, tmp: &Path) {
 #[cfg(not(unix))]
 fn keep_metadata(_path: &Path, _tmp: &Path) {}
 
-fn open_temp(tmp: &Path, private: bool) -> Result<std::fs::File> {
+fn open_temp(tmp: &Path, private: bool) -> io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -86,9 +99,7 @@ fn open_temp(tmp: &Path, private: bool) -> Result<std::fs::File> {
     }
     #[cfg(not(unix))]
     let _ = private;
-    options
-        .open(tmp)
-        .with_context(|| format!("failed creating {}", tmp.display()))
+    options.open(tmp)
 }
 
 #[cfg(test)]
