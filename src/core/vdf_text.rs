@@ -18,6 +18,11 @@ pub(crate) fn vdf_tokens(raw: &str) -> Vec<Tok<'_>> {
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
+            b'/' if bytes.get(i + 1) == Some(&b'/') => {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
             b'"' => {
                 let start = i;
                 i += 1;
@@ -28,8 +33,10 @@ pub(crate) fn vdf_tokens(raw: &str) -> Vec<Tok<'_>> {
                     }
                     i += 1;
                 }
-                let end = i.min(bytes.len());
-                out.push(Tok::Str(start, raw.get(start + 1..end).unwrap_or("")));
+                if i >= bytes.len() {
+                    break;
+                }
+                out.push(Tok::Str(start, &raw[start + 1..i]));
             }
             b'{' => out.push(Tok::Open(i)),
             b'}' => out.push(Tok::Close(i)),
@@ -39,3 +46,6 @@ pub(crate) fn vdf_tokens(raw: &str) -> Vec<Tok<'_>> {
     }
     out
 }
+
+#[cfg(test)]
+mod tests;
