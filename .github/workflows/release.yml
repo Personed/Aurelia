@@ -236,7 +236,7 @@ jobs:
   aur:
     name: Update AUR
     # Stable tags only, after checksums exist.
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    if: github.repository == 'Drackrath/Aurelia' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     needs: checksums
     permissions:
       contents: read
@@ -250,7 +250,7 @@ jobs:
   crates-io:
     name: Publish to crates.io
     # Stable tags only; prereleases skip crates.io.
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    if: github.repository == 'Drackrath/Aurelia' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     needs: build
     runs-on: ubuntu-24.04
     permissions:
