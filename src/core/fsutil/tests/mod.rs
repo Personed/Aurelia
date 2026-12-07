@@ -1,3 +1,4 @@
+mod available_space;
 mod steam_appid;
 #[cfg(unix)]
 mod symlinks;
