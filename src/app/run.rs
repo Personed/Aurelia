@@ -114,7 +114,7 @@ fn must_run_locally(cli: &Cli) -> bool {
             Command::Kill
                 | Command::Capabilities { .. }
                 | Command::Daemon {
-                    command: Some(_),
+                    command: Some(DaemonCommand::Stop { .. } | DaemonCommand::List),
                     ..
                 }
         )
@@ -418,6 +418,11 @@ async fn run(mut cli: Cli) -> Result<()> {
                         library: args.library,
                         language: args.language,
                         steam_deck: args.steam_deck,
+                        dlcs: match (args.dlcs, args.skip_dlcs) {
+                            (_, true) => aurelia::steam_client::DlcSelection::None,
+                            (Some(ids), false) => aurelia::steam_client::DlcSelection::Only(ids),
+                            (None, false) => aurelia::steam_client::DlcSelection::All,
+                        },
                     },
                     json,
                 )
@@ -627,6 +632,9 @@ async fn run(mut cli: Cli) -> Result<()> {
                 cmd_config_platform_switch_install(mode, json).await
             }
             ConfigCommand::DownloadLimit { kbit } => cmd_config_download_limit(kbit, json).await,
+            ConfigCommand::DaemonIdleTimeout { minutes } => {
+                cmd_config_daemon_idle_timeout(minutes, json).await
+            }
             ConfigCommand::ShaderPrecache { mode } => cmd_config_shader_precache(mode, json).await,
             ConfigCommand::HideUninstalledLaunchOptions { mode } => {
                 cmd_config_hide_uninstalled_launch_options(mode, json).await
@@ -767,8 +775,11 @@ async fn run(mut cli: Cli) -> Result<()> {
         Command::Daemon {
             command: Some(sub), ..
         } => match sub {
-            DaemonCommand::Stop { pid } => cmd_daemon_stop(pid, json),
+            DaemonCommand::Stop { pid, force, wait } => {
+                cmd_daemon_stop(pid, force, wait, json).await
+            }
             DaemonCommand::List => cmd_daemon_list(json),
+            DaemonCommand::Drain => cmd_daemon_drain(json),
         },
         // Bare `daemon` is intercepted in `async_main`; it never reaches here.
         Command::Daemon { command: None, .. } => {
