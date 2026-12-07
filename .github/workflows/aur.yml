@@ -36,6 +36,7 @@ permissions:
 
 jobs:
   aur:
+    if: github.repository == 'Drackrath/Aurelia'
     name: ${{ matrix.package }}
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
